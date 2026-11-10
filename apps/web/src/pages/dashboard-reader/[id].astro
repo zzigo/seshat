@@ -171,6 +171,7 @@ const propertyPersons = contributorSummary(reference.contributors as Parameters<
       const postState=(partial:Partial<ReaderControlsState>={})=>{controlsState={...controlsState,...partial};window.parent.postMessage({type:READER_STATE_MESSAGE,state:controlsState},window.location.origin);};
       root.addEventListener('seshat:reader-controls',((event:CustomEvent<ReaderControlsState>)=>postState(event.detail||{})) as EventListener);
       readAloud.attach({referenceId:data.id,language:data.language||navigator.language,container:root,button:read,stopButton:stop,report,chirpEnabled:data.chirpEnabled});
+      window.addEventListener('pagehide',()=>{if(readAloud.state!=='idle')readAloud.stop(false);});
       root.querySelector('[data-reader-rendered]')?.addEventListener('click',()=>root.dispatchEvent(new CustomEvent('seshat:play-rendered',{detail:{provider:data.hasKokoroNarration?'kokoro':'chirp'}})));
       root.querySelector('[data-reader-zoom]')?.addEventListener('click',()=>root.dispatchEvent(new CustomEvent('seshat:pdf-zoom-reset')));
       let currentPage=1,totalPages=1,double=false,mosaic=false;
@@ -186,9 +187,10 @@ const propertyPersons = contributorSummary(reference.contributors as Parameters<
       root.addEventListener('seshat:pdf-request-mode',((event:CustomEvent<{mode?:string;page?:number}>)=>{if(event.detail.mode==='grid'&&!mosaic)grid?.click();if(event.detail.mode==='page'){if(mosaic)grid?.click();const target=Math.max(1,Math.min(totalPages,Number(event.detail.page||currentPage)));window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{root.dispatchEvent(new CustomEvent('seshat:pdf-goto-page',{detail:{page:target,behavior:'auto'}}));root.dispatchEvent(new CustomEvent('seshat:pdf-zoom-reset'));}));}}) as EventListener);
       const runCommand=(command:ReaderCommandDetail['command'],detail:ReaderCommandDetail={command})=>{
         if(command==='read-settings'){readAloud.openVoices();return;}
+        if(command==='mark'){if(readAloud.current&&readAloud.state!=='idle')void readAloud.mark();return;}
         if(command==='search'){root.dispatchEvent(new CustomEvent('seshat:reader-search-open'));return;}
         if(command==='goto-page'&&pdfLike){root.dispatchEvent(new CustomEvent('seshat:pdf-goto-page',{detail:{page:Math.max(1,Math.min(totalPages,Number(detail.page||currentPage))),behavior:'auto'}}));return;}
-        if(command==='read'){read.click();return;}
+        if(command==='read'){readAloud.unlockAudio();read.click();return;}
         if(command==='previous-section'||command==='next-section'){
           const delta=command==='previous-section'?-1:1;
           if(readAloud.state!=='idle')void readAloud.shiftSection(delta);
@@ -212,8 +214,9 @@ const propertyPersons = contributorSummary(reference.contributors as Parameters<
         const target = event.target as HTMLElement | null;
         const isEditing = target?.matches('input, textarea, select, [contenteditable="true"]') ||
           Boolean(target?.closest('.handsontableInputHolder, .htEditor, [role="dialog"]'));
-        if (isEditing || event.metaKey || event.ctrlKey || event.altKey) return;
-        if (event.key === 'r') { event.preventDefault(); read.click(); return; }
+        if (isEditing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.key === 'R') { event.preventDefault(); readAloud.openVoices(); return; }
+        if (event.key === 'r') { event.preventDefault(); readAloud.unlockAudio(); read.click(); return; }
         if (event.key === 'a') {
           event.preventDefault();
           if (!annotations.hidden) closeAnnotations(); else void openAnnotations();

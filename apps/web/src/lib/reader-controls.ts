@@ -15,6 +15,7 @@ export type ReaderCommandName =
   | 'search'
   | 'read'
   | 'read-settings'
+  | 'mark'
   | 'play-rendered'
   | 'open-original';
 

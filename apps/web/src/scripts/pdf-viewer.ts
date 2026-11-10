@@ -550,6 +550,7 @@ export async function mountPdfViewer(
     else if (event.key === 'g') { event.preventDefault();const grid=pages.classList.contains('mosaic-page-view');parent.dispatchEvent(new CustomEvent('seshat:pdf-request-mode',{ detail:{ mode:grid?'page':'grid',page:selectedGridPage||currentPage } })); return; }
     else if (event.key === 'b') { event.preventDefault(); parent.dispatchEvent(new CustomEvent('seshat:pdf-request-mode',{ detail:{ mode:'book' } })); return; }
     else if (event.key === 'r') { event.preventDefault(); parent.dispatchEvent(new CustomEvent('seshat:reader-command',{ detail:{ command:'read' } })); return; }
+    else if (event.key === 'R') { event.preventDefault(); parent.dispatchEvent(new CustomEvent('seshat:reader-command',{ detail:{ command:'read-settings' } })); return; }
     else if (event.key === 'a') { event.preventDefault(); toggle.click(); return; }
     else if (event.key === 'u') { event.preventDefault(); structureToggle.click(); return; }
     else if (event.key === 'w' || event.key === 'W') { event.preventDefault(); workspacesToggle.click(); return; }
@@ -561,7 +562,7 @@ export async function mountPdfViewer(
       else {
         const sel = anchorFromSelection();
         if (sel) openComposer(sel);
-        else {
+        else if (parent.dispatchEvent(new CustomEvent('seshat:reader-command', { cancelable: true, detail: { command: 'mark' } }))) {
           const redColor = annotationColors.find((c) => c.name === 'red') || annotationColors[0];
           void save({ quote: `Reading mark p. ${currentPage}`, prefix: '', suffix: '', startOffset: 0, endOffset: 0, sourceKind: 'pdf', page: currentPage, locator: `p. ${currentPage}`, rects: [] }, redColor);
         }

@@ -5,6 +5,9 @@ import test from 'node:test';
 const script=readFileSync(new URL('../src/scripts/read-aloud.ts',import.meta.url),'utf8');
 const styles=readFileSync(new URL('../src/styles/workspace.css',import.meta.url),'utf8');
 const workspace=readFileSync(new URL('../src/scripts/workspace.ts',import.meta.url),'utf8');
+const htmlReader=readFileSync(new URL('../src/scripts/html-reader.ts',import.meta.url),'utf8');
+const epubReader=readFileSync(new URL('../src/scripts/epub-reader.ts',import.meta.url),'utf8');
+const pdfViewer=readFileSync(new URL('../src/scripts/pdf-viewer.ts',import.meta.url),'utf8');
 const dashboardReader=readFileSync(new URL('../src/pages/dashboard-reader/[id].astro',import.meta.url),'utf8');
 const readerModal=readFileSync(new URL('../src/components/ReaderModal.astro',import.meta.url),'utf8');
 const dashboard=readFileSync(new URL('../src/pages/dashboard.astro',import.meta.url),'utf8');
@@ -61,4 +64,23 @@ test('starts Chirp with one phrase while prefetching normal reading blocks',()=>
   assert.match(script,/chunk=this\.cloudChunk\(cursor,true\)/);
   assert.match(script,/const next=this\.cloudChunk\(cursor\)/);
   assert.match(script,/preparing first phrase/);
+});
+
+test('keeps paused transport resumable and preserves persistent caption toolbar across sentences',()=>{
+  assert.match(script,/const stopped=this\.state==='idle'\|\|this\.state==='paused'/);
+  assert.match(script,/Resume narration/);
+  assert.match(script,/if\(this\.state==='paused'\)\{this\.resume\(\);return;\}/);
+  assert.match(script,/this\.clearHighlight\(Boolean\(caption\)\)/);
+  assert.match(script,/if\(moved\)suppressClick=true/);
+});
+
+test('routes read-aloud commands, disposal, and shortcuts across PDF, EPUB, WebArchive, and Dashboard',()=>{
+  assert.match(htmlReader,/const pod=element\.parentElement\|\|element/);
+  assert.match(htmlReader,/pod\.addEventListener\('seshat:reader-source'/);
+  assert.match(pdfViewer,/command:'read-settings'/);
+  assert.match(pdfViewer,/cancelable:\s*true,\s*detail:\s*\{\s*command:\s*'mark'\s*\}/);
+  assert.match(epubReader,/command:\s*'read-settings'/);
+  assert.match(workspace,/readAloudDisposers\.get\(element\)\?\.\(\)/);
+  assert.match(dashboardReader,/event\.defaultPrevented/);
+  assert.match(dashboardReader,/window\.addEventListener\('pagehide'/);
 });

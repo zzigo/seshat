@@ -556,9 +556,13 @@ export async function mountEpubReader(
         }
       }
     } else {
-      const docHeight = doc.defaultView?.innerHeight || window.innerHeight;
-      if (activeRect.bottom > docHeight - 80 || activeRect.top < 50) {
-        target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const iframe = doc.defaultView?.frameElement as HTMLElement | null;
+      const iframeRect = iframe?.getBoundingClientRect();
+      const viewRect = (view as HTMLElement).getBoundingClientRect();
+      const wordTop = (iframeRect ? iframeRect.top : 0) + activeRect.top;
+      const wordBottom = (iframeRect ? iframeRect.top : 0) + activeRect.bottom;
+      if (wordBottom > viewRect.bottom - 70 || wordTop < viewRect.top + 40) {
+        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
       }
     }
   };
@@ -613,15 +617,25 @@ export async function mountEpubReader(
           const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
           let node: Text | null;
           const renderer = view.renderer as any;
+          const isScrolled = preferences.flow === 'scrolled' || Boolean(renderer?.scrolled);
           const currentPage = typeof renderer?.page === 'number' ? renderer.page : 1;
           const pageSize = typeof renderer?.size === 'number' && renderer.size > 0 ? renderer.size : 0;
+          const iframe = doc.defaultView?.frameElement as HTMLElement | null;
+          const iframeRect = iframe?.getBoundingClientRect();
+          const viewRect = (view as HTMLElement).getBoundingClientRect();
           while ((node = walker.nextNode() as Text | null)) {
             const text = node.data.trim();
             if (text.length >= 6) {
               const range = doc.createRange();
               range.selectNodeContents(node);
               const rect = range.getBoundingClientRect();
-              if (pageSize > 0) {
+              if (isScrolled) {
+                const topInViewport = (iframeRect ? iframeRect.top : 0) + rect.bottom;
+                if (topInViewport >= viewRect.top + 8) {
+                  const nodeOffset = doc.body.textContent?.indexOf(text) ?? 0;
+                  return section.start + Math.max(0, nodeOffset);
+                }
+              } else if (pageSize > 0) {
                 const page = Math.floor(rect.left / pageSize) + 1;
                 if (page >= currentPage) {
                   const nodeOffset = doc.body.textContent?.indexOf(text) ?? 0;
@@ -862,6 +876,11 @@ export async function mountEpubReader(
     const palette=sourceDoc?.querySelector?.<HTMLElement>('.seshat-annotation-palette');
     if(palette){const key=event.key.toLowerCase();const annotationKey=/^[1-8]$/.test(key)||key==='m'?key:'';if(annotationKey){event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();palette.querySelector<HTMLButtonElement>(`[data-annotation-key="${annotationKey}"]`)?.click();return;}}
     if(event.defaultPrevented)return;
+    if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (event.key === 'r') { event.preventDefault(); pod?.dispatchEvent(new CustomEvent('seshat:reader-command', { detail: { command: 'read' } })); return; }
+      if (event.key === 'R') { event.preventDefault(); pod?.dispatchEvent(new CustomEvent('seshat:reader-command', { detail: { command: 'read-settings' } })); return; }
+      if (event.key.toLowerCase() === 'm') { event.preventDefault(); pod?.dispatchEvent(new CustomEvent('seshat:reader-command', { cancelable: true, detail: { command: 'mark' } })); return; }
+    }
     if (event.key === 'ArrowLeft') { event.preventDefault(); void view.prev(); }
     if (event.key === 'ArrowRight') { event.preventDefault(); void view.next(); }
     if (event.key === '0') { event.preventDefault(); void view.goTo(0); }

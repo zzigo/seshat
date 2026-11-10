@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boundedReaderCaptionCenter, narrationCharacterCount, normalizeReaderLanguage, readingSentenceIndexForQuote, renderedTimeForSourceOffset, splitReadingSentences, steppedReaderRate, visibleChapterLabelIndexes } from '../src/scripts/read-aloud';
+import { boundedReaderCaptionCenter, narrationCharacterCount, normalizeReaderLanguage, readAloud, readingSentenceIndexForQuote, renderedTimeForSourceOffset, splitReadingSentences, steppedReaderRate, visibleChapterLabelIndexes } from '../src/scripts/read-aloud';
 import { phonemizeSpanish } from '../src/scripts/spanish-phonemizer';
 import { billableCharacterCount, chirpMonth, chirpVoicesForLanguage, nextChirpRenewal } from '../src/lib/chirp';
 import { chirpAccessAllowed } from '../src/lib/chirp-access';
-import { browserSpeechChunks, normalizeBrowserSpeechText } from '../src/scripts/browser-speech';
+import { browserSpeech, browserSpeechChunks, normalizeBrowserSpeechText, SpeechNotAllowedError } from '../src/scripts/browser-speech';
 
 test('segments reading text while preserving annotation offsets', () => {
   const source = '# Uno\n\nPrimera frase. Segunda frase con [enlace](https://example.test).';
@@ -104,4 +104,105 @@ test('removes repeated running headers and isolated folios from reading text', (
 test('breaks long document sentences into Microsoft-safe utterances', () => {
   const chunks=browserSpeechChunks(`${'palabra '.repeat(70)}Final.`,260);
   assert.ok(chunks.length>1);assert.ok(chunks.every((chunk)=>chunk.length<=260));assert.equal(chunks.join(' ').split(/\s+/).length,71);
+});
+
+const withMockBrowserSpeech = async (
+  speakImpl: (utterance: any, synthesis: any) => void,
+  run: () => Promise<void>,
+) => {
+  const g = globalThis as any;
+  const prevWindow = g.window;
+  const prevSpeechSynthesis = g.speechSynthesis;
+  const prevUtterance = g.SpeechSynthesisUtterance;
+  class MockUtterance {
+    text: string;
+    voice: any = null;
+    lang = '';
+    rate = 1;
+    onstart: (() => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: ((event: { error: string }) => void) | null = null;
+    onboundary: ((event: any) => void) | null = null;
+    constructor(text: string) { this.text = text; }
+  }
+  const synthesis = {
+    pending: false,
+    speaking: false,
+    paused: false,
+    resume() {},
+    cancel() {},
+    getVoices() { return []; },
+    speak(utterance: any) { speakImpl(utterance, synthesis); },
+  };
+  g.window = { setTimeout, clearTimeout, setInterval, clearInterval };
+  g.speechSynthesis = synthesis;
+  g.SpeechSynthesisUtterance = MockUtterance;
+  try {
+    await run();
+  } finally {
+    g.window = prevWindow;
+    g.speechSynthesis = prevSpeechSynthesis;
+    g.SpeechSynthesisUtterance = prevUtterance;
+  }
+};
+
+test('rejects browser speech on not-allowed and synthesis errors while resolving canceled/interrupted', async () => {
+  const fakeVoice = { name: 'Test Voice', lang: 'es-ES' } as SpeechSynthesisVoice;
+
+  await withMockBrowserSpeech((utterance) => {
+    queueMicrotask(() => utterance.onerror?.({ error: 'not-allowed' }));
+  }, async () => {
+    await assert.rejects(
+      () => browserSpeech.speak({ text: 'Hola mundo.', voice: fakeVoice, language: 'es', rate: 1, isCurrent: () => true }),
+      (error: unknown) => error instanceof SpeechNotAllowedError && error.code === 'not-allowed',
+    );
+  });
+
+  await withMockBrowserSpeech(() => {
+    const err = new Error('Requires user gesture');
+    err.name = 'NotAllowedError';
+    throw err;
+  }, async () => {
+    await assert.rejects(
+      () => browserSpeech.speak({ text: 'Hola mundo.', voice: fakeVoice, language: 'es', rate: 1, isCurrent: () => true }),
+      (error: unknown) => error instanceof SpeechNotAllowedError,
+    );
+  });
+
+  await withMockBrowserSpeech((utterance) => {
+    queueMicrotask(() => utterance.onerror?.({ error: 'synthesis-failed' }));
+  }, async () => {
+    await assert.rejects(
+      () => browserSpeech.speak({ text: 'Hola mundo.', voice: fakeVoice, language: 'es', rate: 1, isCurrent: () => true }),
+      /synthesis-failed/,
+    );
+  });
+
+  for (const benign of ['canceled', 'interrupted'] as const) {
+    await withMockBrowserSpeech((utterance) => {
+      queueMicrotask(() => utterance.onerror?.({ error: benign }));
+    }, async () => {
+      await browserSpeech.speak({ text: 'Hola mundo.', voice: fakeVoice, language: 'es', rate: 1, isCurrent: () => true });
+    });
+  }
+});
+
+test('bounds suspended AudioContext resume waits instead of hanging playback startup', async () => {
+  const g = globalThis as any;
+  const prevWindow = g.window;
+  const prevAudioContext = readAloud.audioContext;
+  g.window = { setTimeout, clearTimeout, setInterval, clearInterval };
+  readAloud.audioContext = {
+    state: 'suspended',
+    resume: () => new Promise<void>(() => {}),
+  } as unknown as AudioContext;
+  try {
+    const startedAt = Date.now();
+    const running = await readAloud.ensureAudioContextRunning(25);
+    assert.equal(running, false);
+    assert.ok(Date.now() - startedAt < 500);
+  } finally {
+    readAloud.audioContext = prevAudioContext;
+    g.window = prevWindow;
+  }
 });

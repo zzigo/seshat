@@ -32,8 +32,20 @@ export const browserSpeechChunks = (value:string,maximum=260):string[] => {
   if(rest)chunks.push(rest);return chunks;
 };
 
+export class SpeechNotAllowedError extends Error {
+  readonly code = 'not-allowed';
+  constructor(message = 'Speech synthesis requires user activation.') {
+    super(message);
+    this.name = 'NotAllowedError';
+  }
+}
+
 class BrowserSpeechEngine {
   private utterance: SpeechSynthesisUtterance | null = null;
+
+  warmVoices() {
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
+  }
 
   async voices(): Promise<SpeechSynthesisVoice[]> {
     let voices = speechSynthesis.getVoices();
@@ -77,7 +89,7 @@ class BrowserSpeechEngine {
         console.warn('[seshat:browser-speech] voice did not start', { voice: options.voice.name, language: utterance.lang,characters:text.length,pending: speechSynthesis.pending, speaking: speechSynthesis.speaking, paused: speechSynthesis.paused });
         if (this.utterance === utterance) speechSynthesis.cancel();
         finish(options.isCurrent() ? new Error(`Voice ${options.voice.name} did not start · pending ${speechSynthesis.pending} · paused ${speechSynthesis.paused}.`) : undefined);
-      }, 4000);
+      }, 10000);
 
       utterance.voice = options.voice;
       utterance.lang = options.voice.lang || options.language;
@@ -130,9 +142,10 @@ class BrowserSpeechEngine {
       utterance.onend = () => finish();
       utterance.onerror = (event) => {
         console.warn('[seshat:browser-speech] utterance error', { voice:options.voice.name,error:event.error,characters:text.length });
-        // Don't crash reading session on interruptions, cancel, not-allowed or non-fatal speech syntax errors
-        if (event.error === 'canceled' || event.error === 'interrupted' || event.error === 'text-too-long' || event.error === 'not-allowed') {
+        if (event.error === 'canceled' || event.error === 'interrupted') {
           finish();
+        } else if (event.error === 'not-allowed') {
+          finish(new SpeechNotAllowedError(`${options.voice.name} · not-allowed`));
         } else {
           finish(new Error(`${options.voice.name} · ${event.error || 'speech synthesis failed'}`));
         }
@@ -143,7 +156,11 @@ class BrowserSpeechEngine {
         speechSynthesis.speak(utterance);
       } catch (speakError) {
         console.warn('[seshat:browser-speech] speechSynthesis.speak failed:', speakError);
-        finish();
+        if ((speakError as { name?: string })?.name === 'NotAllowedError') {
+          finish(new SpeechNotAllowedError(speakError instanceof Error ? speakError.message : undefined));
+        } else {
+          finish(speakError instanceof Error ? speakError : new Error('Speech synthesis could not start.'));
+        }
       }
     });
   }

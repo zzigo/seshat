@@ -186,6 +186,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
   let previewRender: ((referenceId: string) => void) | null = null;
   const documentDisposers = new WeakMap<HTMLElement, () => void>();
   const readerSearchDisposers = new WeakMap<HTMLElement, () => void>();
+  const readAloudDisposers = new WeakMap<HTMLElement, () => void>();
   const selectedReferences = new Set<string>();
   const pendingAnnotationEdits = new Map<string,string>();
   let treeSelectionAnchor: string | null = null;
@@ -1568,7 +1569,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       toolbar.appendChild(searchButton);readerSearchDisposers.set(element,mountReaderSearch(element,searchButton));
     }
 
-    const readButton=document.createElement('button');readButton.type='button';readButton.className='read-aloud-button';readButton.textContent='Read';const stopReadButton=document.createElement('button');stopReadButton.type='button';stopReadButton.className='read-aloud-stop';stopReadButton.textContent='Stop';stopReadButton.hidden=true;readAloud.attach({referenceId:reference.id,language:reference.language||navigator.language,container:element,button:readButton,stopButton:stopReadButton,report:setSaveState,chirpEnabled:payload.chirpEnabled});toolbar.append(readButton,stopReadButton);
+    const readButton=document.createElement('button');readButton.type='button';readButton.className='read-aloud-button';readButton.textContent='Read';const stopReadButton=document.createElement('button');stopReadButton.type='button';stopReadButton.className='read-aloud-stop';stopReadButton.textContent='Stop';stopReadButton.hidden=true;readAloudDisposers.get(element)?.();readAloudDisposers.set(element,readAloud.attach({referenceId:reference.id,language:reference.language||navigator.language,container:element,button:readButton,stopButton:stopReadButton,report:setSaveState,chirpEnabled:payload.chirpEnabled}));toolbar.append(readButton,stopReadButton);
     if(reference.hasKokoroNarration||reference.hasChirpNarration){const provider=reference.hasKokoroNarration?'kokoro':'chirp';const rendered=document.createElement('button');rendered.type='button';rendered.className='rendered-narration-button';rendered.textContent='▶ OGG';rendered.title=`Play rendered ${provider} narration`;rendered.addEventListener('click',()=>element.dispatchEvent(new CustomEvent('seshat:play-rendered',{detail:{provider}})));toolbar.appendChild(rendered);}
 
     const actions: Array<[string, string]> = [['text','Text'],['graph','Graph'],['structure','Structure'],['analysis','Analysis'],['annotation','Annotate']];
@@ -1610,6 +1611,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
   const renderDocument = (element: HTMLElement, referenceId: string, panelId?: string) => {
     documentDisposers.get(element)?.(); documentDisposers.delete(element);
     readerSearchDisposers.get(element)?.(); readerSearchDisposers.delete(element);
+    readAloudDisposers.get(element)?.(); readAloudDisposers.delete(element);
     element.replaceChildren();
     const reference = references.get(referenceId);
     if (!reference) { element.textContent = 'Reference not found.'; return; }
@@ -1642,12 +1644,12 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
 
   const documentRenderer = (referenceId: string, panelId?: string): IContentRenderer => {
     const element = panel('document-pod');
-    return { element, init() { renderDocument(element, referenceId, panelId); }, dispose() { element.classList.remove('maximized-pod'); documentDisposers.get(element)?.(); documentDisposers.delete(element);readerSearchDisposers.get(element)?.();readerSearchDisposers.delete(element); } };
+    return { element, init() { renderDocument(element, referenceId, panelId); }, dispose() { element.classList.remove('maximized-pod'); documentDisposers.get(element)?.(); documentDisposers.delete(element);readerSearchDisposers.get(element)?.();readerSearchDisposers.delete(element);readAloudDisposers.get(element)?.();readAloudDisposers.delete(element); } };
   };
 
   const previewRenderer = (panelId?: string): IContentRenderer => {
     const element = panel('document-pod');
-    return { element, init() { previewRender = (referenceId) => renderDocument(element, referenceId, panelId); if (activeReference) previewRender(activeReference); }, dispose() { previewRender = null; element.classList.remove('maximized-pod'); documentDisposers.get(element)?.(); documentDisposers.delete(element);readerSearchDisposers.get(element)?.();readerSearchDisposers.delete(element); } };
+    return { element, init() { previewRender = (referenceId) => renderDocument(element, referenceId, panelId); if (activeReference) previewRender(activeReference); }, dispose() { previewRender = null; element.classList.remove('maximized-pod'); documentDisposers.get(element)?.(); documentDisposers.delete(element);readerSearchDisposers.get(element)?.();readerSearchDisposers.delete(element);readAloudDisposers.get(element)?.();readAloudDisposers.delete(element); } };
   };
 
   const mountText = async (element: HTMLElement, referenceId: string, kind: 'markdown' | 'structure') => {
