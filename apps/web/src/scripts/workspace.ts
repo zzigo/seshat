@@ -1,9 +1,7 @@
-import Handsontable from 'handsontable';
 import { currentPhoneResourceProfile } from '../lib/client-resources';
 import { adjacentPdfPage } from '../lib/pdf-navigation';
-import type { BaseRenderer } from 'handsontable/renderers';
-import { registerAllModules } from 'handsontable/registry';
-import { createDockview, type DockviewApi, type IContentRenderer } from 'dockview-core';
+import { createDockview, type DockviewApi, type IContentRenderer, type ITabRenderer } from 'dockview-core';
+import { createVirtualCatalogTable, type VirtualCatalogColumn, type VirtualCatalogTableHandle } from '../lib/catalog-table';
 import { BIBLATEX_ENTRY_TYPE_OPTIONS, BIBLATEX_ENTRY_TYPE_VALUES, BIBLATEX_FIELD_KEYS, BIBLATEX_FIELD_OPTIONS, CONTRIBUTOR_ROLES, biblatexEntryTypeFor, biblatexFieldsFor, contributorSummary, fixAllCapsCase, normalizeBibliographicType, normalizeContributor, normalizeContributors, normalizeSmartFolderFilters, parsePublicationYear, potentialDuplicateFingerprint, referenceMatchesSmartFolder, smartFolderHasFilters, type Contributor, type SmartFolderFilters } from '@seshat/core';
 import { mountAnnotationWorkspace } from './annotations';
 import { mountWorkspacesPanel, type SavedWorkspace } from '../lib/workspaces-manager';
@@ -30,8 +28,8 @@ import { lastReadTimestamp, sortRecentlyRead } from '../lib/recently-read';
 import { normalizeGraphKeyword, referencesSharingKeyword } from '../lib/graph-discovery';
 import { catalogKeywordFacets, referenceMatchesCatalogFacet } from '../lib/keyword-facets';
 import { mountGhostSearchPod } from '../lib/ghost-search-pod';
+import { mountCommandPalette, type CommandPaletteItem } from '../lib/command-palette';
 
-registerAllModules();
 const forceX=(d3Force3d as any).forceX as (x?:number|((node:any)=>number))=>any;
 
 type ReferenceRow = {
@@ -173,7 +171,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
   if (!host || !tree || !search || !saveState || !consoleRoot || !consoleCurrent || !consoleCount || !consoleDrawer || !consoleLog || !consoleToggle) return;
 
   let api: DockviewApi;
-  let catalogTable: Handsontable | null = null;
+  let catalogTable: VirtualCatalogTableHandle<ReferenceRow> | null = null;
   let syncCatalogContextColumns: (() => void) | null = null;
   let catalogQuery = '';
   let catalogFilterStatus: HTMLElement | null = null;
@@ -1044,306 +1042,232 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     });
   };
 
-  let touchStartTimer: any = null;
-  let lastTouchTime = 0;
-  let touchCoords: { row: number; col: number } | null = null;
-  let isLongPressEditing = false;
   let cleanupCatalogThemeListener: (() => void) | null = null;
 
   const mountCatalog = (element: HTMLElement) => {
     if (catalogTable || !element.isConnected) return;
     if (cleanupCatalogThemeListener) cleanupCatalogThemeListener();
 
-    element.classList.add('ht-theme-main');
+    element.classList.add('vcat-pod');
     const filterBar = document.createElement('div'); filterBar.className = 'catalog-filter-bar';
     const filter = document.createElement('input'); filter.type = 'search'; filter.autocomplete = 'off'; filter.value = catalogQuery;
-    filter.placeholder = 'Live filter catalog…'; filter.setAttribute('aria-label', 'Live filter catalog');
+    filter.placeholder = 'Filter catalog…'; filter.setAttribute('aria-label', 'Live filter catalog');
     catalogFilterStatus = document.createElement('span');
     const tableHost = document.createElement('div'); tableHost.className = 'catalog-table-host';
     filterBar.append(filter, catalogFilterStatus); element.append(filterBar, tableHost);
     let filterTimer = 0;
-    let resizeObserver: ResizeObserver | null = null;
     filter.addEventListener('input', () => {
       catalogQuery = filter.value;
       window.clearTimeout(filterTimer);
-      const selectionStart=filter.selectionStart;const selectionEnd=filter.selectionEnd;
-      filterTimer = window.setTimeout(()=>{refreshTable();window.requestAnimationFrame(()=>{if(!filter.isConnected)return;filter.focus({preventScroll:true});if(selectionStart!==null&&selectionEnd!==null)filter.setSelectionRange(selectionStart,selectionEnd);});},160);
+      filterTimer = window.setTimeout(() => { refreshTable(); }, 120);
     });
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-    element.classList.toggle('ht-theme-main-dark-mode', isDark);
-
-    const handleThemeChange = (e: any) => {
-      element.classList.toggle('ht-theme-main-dark-mode', e.detail.theme === 'dark');
-    };
-    window.addEventListener('seshat:theme-changed', handleThemeChange);
 
     cleanupCatalogThemeListener = () => {
-      window.removeEventListener('seshat:theme-changed', handleThemeChange);
       window.clearTimeout(filterTimer);
-      resizeObserver?.disconnect();
       cleanupCatalogThemeListener = null;
     };
 
-    // Touch event overrides for mobile/tablet behavior
-    element.addEventListener('touchstart', (e) => {
-      const cell = (e.target as HTMLElement).closest('td');
-      if (!cell || !catalogTable) return;
-      const coords = catalogTable.getCoords(cell as HTMLTableCellElement);
-      if (!coords || coords.row < 0) return;
-      touchCoords = { row: coords.row, col: coords.col };
-
-      if (touchStartTimer) clearTimeout(touchStartTimer);
-      touchStartTimer = setTimeout(() => {
-        if (touchCoords && catalogTable) {
-          isLongPressEditing = true;
-          catalogTable.selectCell(touchCoords.row, touchCoords.col);
-          const activeEditor = catalogTable.getActiveEditor();
-          if (activeEditor) {
-            activeEditor.beginEditing();
-          }
-          isLongPressEditing = false;
-        }
-      }, 2000);
-    }, { passive: true });
-
-    element.addEventListener('touchmove', () => {
-      if (touchStartTimer) {
-        clearTimeout(touchStartTimer);
-        touchStartTimer = null;
-      }
-      touchCoords = null;
-    }, { passive: true });
-
-    element.addEventListener('touchend', (e) => {
-      if (touchStartTimer) {
-        clearTimeout(touchStartTimer);
-        touchStartTimer = null;
-      }
-      const now = Date.now();
-      if (now - lastTouchTime < 300) {
-        const cell = (e.target as HTMLElement).closest('td');
-        if (cell && catalogTable) {
-          const coords = catalogTable.getCoords(cell as HTMLTableCellElement);
-          if (coords && coords.row >= 0) {
-            const physicalRow = catalogTable.toPhysicalRow(coords.row) ?? coords.row;
-            const row = catalogTable.getSourceDataAtRow(physicalRow) as ReferenceRow | undefined;
-            if (row) {
-              controller.openDocument(row.id);
-            }
-          }
-        }
-        lastTouchTime = 0;
-      } else {
-        lastTouchTime = now;
-      }
-      touchCoords = null;
-    }, { passive: true });
-
-    element.addEventListener('contextmenu', (event) => {
-      const header=(event.target as HTMLElement).closest('th');
-      if(header&&catalogTable){const coords=catalogTable.getCoords(header as HTMLTableCellElement);if(coords?.row===-1){openCatalogHeaderMenu(event);return;}}
-      const ids = selectedIds();
-      if (!ids.length) return;
-      openContextMenu(event, referenceMenuItems(ids));
-    });
-    element.addEventListener('dragover', (event) => {
-      if (!event.dataTransfer?.types.includes('Files')) return;
-      const cell = (event.target as HTMLElement).closest('td');
-      if (cell) { event.preventDefault(); event.stopPropagation(); cell.classList.add('associated-drop-target'); }
-    });
-    element.addEventListener('dragleave', (event) => (event.target as HTMLElement).closest('td')?.classList.remove('associated-drop-target'));
-    element.addEventListener('drop', (event) => {
-      if (!event.dataTransfer?.files.length) return;
-      const cell = (event.target as HTMLElement).closest('td');
-      if (!cell || !catalogTable) return;
-      event.preventDefault(); event.stopPropagation(); cell.classList.remove('associated-drop-target');
-      const coords = catalogTable.getCoords(cell as HTMLTableCellElement);
-      const physicalRow = coords ? catalogTable.toPhysicalRow(coords.row) : -1;
-      const row = physicalRow >= 0 ? catalogTable.getSourceDataAtRow(physicalRow) as ReferenceRow : undefined;
-      const file = event.dataTransfer.files[0];
-      if (row?.access === 'owner' && file) void replaceAssociatedFile(row.id, file);
-    });
-    element.addEventListener('dragstart', (event) => {
-      const cell = (event.target as HTMLElement).closest('td');
-      if (!cell || !catalogTable) return;
-      const coords = catalogTable.getCoords(cell as HTMLTableCellElement);
-      const physicalRow = coords ? catalogTable.toPhysicalRow(coords.row) : -1;
-      const row = physicalRow >= 0 ? catalogTable.getSourceDataAtRow(physicalRow) as ReferenceRow : undefined;
-      if (!row) { event.preventDefault(); return; }
-      if (dragSelectionBackup && dragSelectionBackup.includes(row.id)) {
-        selectedReferences.clear();
-        dragSelectionBackup.forEach((id) => selectedReferences.add(id));
-        syncTreeSelection();
-      } else if (!selectedReferences.has(row.id)) {
-        selectedReferences.clear(); selectedReferences.add(row.id);
-      }
-      setOpenDragData(event.dataTransfer,[...selectedReferences]);
-    });
-    const fileRenderer: BaseRenderer = (instance, td, row, column, prop, value, cellProperties) => {
-      Handsontable.renderers.TextRenderer(instance, td, row, column, prop, value, cellProperties);
-      const physicalRow = instance.toPhysicalRow(row);
-      const item = physicalRow >= 0 ? instance.getSourceDataAtRow(physicalRow) as ReferenceRow : undefined;
-      td.classList.toggle('file-needs-ocr', Boolean(item?.needsOcr));
-      td.title = item?.needsOcr ? 'PDF needs OCR or usable extracted text' : item?.hasOriginal ? 'Associated file available' : 'No associated file';
-    };
-    const stateRenderer: BaseRenderer = (instance, td, row, column, prop, value, cellProperties) => {
-      Handsontable.renderers.TextRenderer(instance, td, row, column, prop, value, cellProperties);
-      td.dataset.state = String(value || '').replaceAll(' ', '-');
-    };
-    const titleRenderer: BaseRenderer = (instance, td, row, column, prop, value, cellProperties) => {
-      Handsontable.renderers.TextRenderer(instance, td, row, column, prop, value, cellProperties);
-      setInlineTitle(td, value);td.title=plainInlineTitle(value);
-    };
-    const filedInRenderer: BaseRenderer = (instance, td, row, column, prop, value, cellProperties) => {
-      Handsontable.renderers.TextRenderer(instance, td, row, column, prop, value, cellProperties);
-      const physicalRow=instance.toPhysicalRow(row);const reference=physicalRow>=0?instance.getSourceDataAtRow(physicalRow) as ReferenceRow|undefined:undefined;const location=reference?referenceLocationText(reference):'';
-      td.textContent=location;td.title=location;td.classList.add('filed-in-cell');
-    };
-    const inboxAuditRenderer: BaseRenderer = (instance, td, row, column, prop, value, cellProperties) => {
-      Handsontable.renderers.TextRenderer(instance, td, row, column, prop, value, cellProperties);
-      const physicalRow=instance.toPhysicalRow(row);const reference=physicalRow>=0?instance.getSourceDataAtRow(physicalRow) as ReferenceRow|undefined:undefined;const audit=reference?inboxAuditState.byId.get(reference.id):undefined;
-      td.textContent=audit?.label||'';td.title=audit?.candidateTitle?`${audit.label} · ${audit.candidateTitle}`:audit?.label||'';td.classList.add('inbox-audit-cell');td.dataset.auditKind=audit?.kind||'';
-    };
-    const lastReadRenderer: BaseRenderer = (instance, td, row, column, prop, value, cellProperties) => {
-      Handsontable.renderers.TextRenderer(instance, td, row, column, prop, value, cellProperties);
-      const timestamp=lastReadTimestamp(value);td.textContent=timestamp?new Date(timestamp).toLocaleString():'';td.title=td.textContent;td.classList.add('last-read-cell');
-    };
-    type CatalogColumn={key:string;group:string;column:Record<string,unknown>;defaultVisible:boolean};
-    const coreColumns:CatalogColumn[]=[
-      {key:'title',group:'Identity',defaultVisible:true,column:{data:'title',title:'Title',renderer:titleRenderer,width:300}},
-      {key:'persons',group:'Persons',defaultVisible:true,column:{data:'contributorsDisplay',title:'Persons',readOnly:true,className:'contributors-cell',width:260}},
-      {key:'filedIn',group:'System',defaultVisible:false,column:{data:'libraryIds',title:'Filed in',readOnly:true,renderer:filedInRenderer,width:280}},
-      {key:'inboxAudit',group:'System',defaultVisible:false,column:{data:'id',title:'Audit',readOnly:true,renderer:inboxAuditRenderer,width:270}},
-      {key:'year',group:'Date',defaultVisible:true,column:{data:'year',title:'Year',type:'numeric',width:72}},
-      {key:'entryType',group:'Identity',defaultVisible:true,column:{data:'type',title:'Entry type',type:'dropdown',source:[...BIBLATEX_ENTRY_TYPE_VALUES],strict:true,allowInvalid:false,width:150}},
-      {key:'publisher',group:'Publication',defaultVisible:true,column:{data:'publisher',title:'Publisher',width:210}},
-      {key:'location',group:'Publication',defaultVisible:true,column:{data:'publisherPlace',title:'Location',width:140}},
-      {key:'url',group:'Access',defaultVisible:true,column:{data:'url',title:'URL',width:260}},
-      {key:'isbn',group:'Identifiers',defaultVisible:true,column:{data:'isbn',title:'ISBN',width:150}},
-      {key:'language',group:'Description',defaultVisible:true,column:{data:'language',title:'Language',width:90}},
-      {key:'tags',group:'Description',defaultVisible:true,column:{data:'tags',title:'Tags',width:190}},
-      {key:'citeKey',group:'Identity',defaultVisible:true,column:{data:'citeKey',title:'Citekey',width:160}},
-      {key:'dateAdded',group:'System',defaultVisible:true,column:{data:'dateAdded',title:'Date added',readOnly:true,width:190}},
-      {key:'lastReadAt',group:'System',defaultVisible:false,column:{data:'lastReadAt',title:'Last Read',readOnly:true,renderer:lastReadRenderer,width:190}},
-      {key:'abstract',group:'Description',defaultVisible:true,column:{data:'abstract',title:'Abstract',width:320}},
-      {key:'fileType',group:'System',defaultVisible:true,column:{data:'fileType',title:'File',readOnly:true,renderer:fileRenderer,width:72}},
-      {key:'status',group:'System',defaultVisible:true,column:{data:'status',title:'State',readOnly:true,renderer:stateRenderer,width:130}},
+    const coreColumns: VirtualCatalogColumn<ReferenceRow>[] = [
+      {
+        key: 'title', title: 'Title', group: 'Identity', width: 320, defaultVisible: true, editableProp: 'title',
+        className: 'vcat-title-cell',
+        getValue: (row) => plainInlineTitle(row.title),
+        renderCell: (cell, row) => { setInlineTitle(cell, row.title); cell.title = plainInlineTitle(row.title); },
+      },
+      {
+        key: 'persons', title: 'Persons', group: 'Persons', width: 230, defaultVisible: true, readOnly: true,
+        className: 'contributors-cell',
+        getValue: (row) => row.contributorsDisplay || '',
+      },
+      {
+        key: 'filedIn', title: 'Filed in', group: 'System', width: 240, defaultVisible: false, readOnly: true,
+        className: 'filed-in-cell',
+        getValue: (row) => referenceLocationText(row),
+      },
+      {
+        key: 'inboxAudit', title: 'Audit', group: 'System', width: 240, defaultVisible: false, readOnly: true,
+        className: 'inbox-audit-cell',
+        getValue: (row) => inboxAuditState.byId.get(row.id)?.label || '',
+        renderCell: (cell, row) => {
+          const audit = inboxAuditState.byId.get(row.id);
+          cell.textContent = audit?.label || '';
+          cell.title = audit?.candidateTitle ? `${audit.label} · ${audit.candidateTitle}` : audit?.label || '';
+          cell.dataset.auditKind = audit?.kind || '';
+        },
+      },
+      {
+        key: 'year', title: 'Year', group: 'Date', width: 68, defaultVisible: true, editableProp: 'year',
+        getValue: (row) => String(row.year ?? ''),
+        getSortValue: (row) => Number(row.year) || Number.NaN,
+      },
+      {
+        key: 'entryType', title: 'Type', group: 'Identity', width: 120, defaultVisible: true, editableProp: 'type',
+        dropdownOptions: BIBLATEX_ENTRY_TYPE_VALUES,
+        getValue: (row) => row.type || '',
+      },
+      { key: 'publisher', title: 'Publisher', group: 'Publication', width: 190, defaultVisible: true, editableProp: 'publisher', getValue: (row) => row.publisher || '' },
+      { key: 'location', title: 'Location', group: 'Publication', width: 130, defaultVisible: true, editableProp: 'publisherPlace', getValue: (row) => row.publisherPlace || '' },
+      { key: 'url', title: 'URL', group: 'Access', width: 220, defaultVisible: true, editableProp: 'url', getValue: (row) => row.url || '' },
+      { key: 'isbn', title: 'ISBN', group: 'Identifiers', width: 140, defaultVisible: true, editableProp: 'isbn', getValue: (row) => row.isbn || '' },
+      { key: 'language', title: 'Language', group: 'Description', width: 84, defaultVisible: true, editableProp: 'language', getValue: (row) => row.language || '' },
+      { key: 'tags', title: 'Tags', group: 'Description', width: 170, defaultVisible: true, editableProp: 'tags', getValue: (row) => row.tags || '' },
+      { key: 'citeKey', title: 'Citekey', group: 'Identity', width: 150, defaultVisible: true, editableProp: 'citeKey', getValue: (row) => row.citeKey || '' },
+      { key: 'dateAdded', title: 'Date added', group: 'System', width: 165, defaultVisible: true, readOnly: true, getValue: (row) => row.dateAdded || '' },
+      {
+        key: 'lastReadAt', title: 'Last read', group: 'System', width: 170, defaultVisible: false, readOnly: true,
+        className: 'last-read-cell',
+        getValue: (row) => { const ts = lastReadTimestamp(row.lastReadAt); return ts ? new Date(ts).toLocaleString() : ''; },
+        getSortValue: (row) => lastReadTimestamp(row.lastReadAt),
+      },
+      { key: 'abstract', title: 'Abstract', group: 'Description', width: 280, defaultVisible: true, editableProp: 'abstract', getValue: (row) => row.abstract || '' },
+      {
+        key: 'fileType', title: 'File', group: 'System', width: 66, defaultVisible: true, readOnly: true,
+        getValue: (row) => row.fileType || '',
+        renderCell: (cell, row) => {
+          cell.textContent = row.fileType || '—';
+          cell.classList.toggle('file-needs-ocr', Boolean(row.needsOcr));
+          cell.title = row.needsOcr ? 'PDF needs OCR or usable extracted text' : row.hasOriginal ? 'Associated file available' : 'No associated file';
+        },
+      },
+      {
+        key: 'status', title: 'State', group: 'System', width: 112, defaultVisible: true, readOnly: true,
+        getValue: (row) => row.status || '',
+        renderCell: (cell, row) => {
+          cell.textContent = row.status || '';
+          cell.dataset.state = String(row.status || '').replaceAll(' ', '-');
+        },
+      },
     ];
-    const coreFieldKeys=new Set(['title','year','publisher','location','url','isbn','language','abstract']);
-    const extendedColumns:CatalogColumn[]=BIBLATEX_FIELD_OPTIONS.filter((field)=>!('core' in field)&&!coreFieldKeys.has(field.key)).map((field)=>({key:`biblatex:${field.key}`,group:field.group,defaultVisible:false,column:{data:`bibliographicFields.${field.key}`,title:field.label,width:['note','annotation'].includes(field.key)?280:170}}));
-    const catalogColumns=[...coreColumns,...extendedColumns];
-    const visibleStorageKey='seshat.catalog.visible-columns.v1';const stickyStorageKey='seshat.catalog.sticky-columns.v1';
-    const storedVisible=(()=>{try{const parsed=JSON.parse(window.localStorage.getItem(visibleStorageKey)||'null');return Array.isArray(parsed)?new Set<string>(parsed):null;}catch{return null;}})();
-    const visibleColumns=storedVisible||new Set(catalogColumns.filter((item)=>item.defaultVisible).map((item)=>item.key));
-    let stickyColumns=Math.max(0,Math.min(2,Number(window.localStorage.getItem(stickyStorageKey)??2)));
-    const saveVisibleColumns=()=>window.localStorage.setItem(visibleStorageKey,JSON.stringify([...visibleColumns]));
-    const setColumnVisible=(key:string,visible:boolean)=>{const index=catalogColumns.findIndex((item)=>item.key===key);if(index<0||!catalogTable)return;if(visible){visibleColumns.add(key);catalogTable.getPlugin('hiddenColumns').showColumn(index);}else{visibleColumns.delete(key);catalogTable.getPlugin('hiddenColumns').hideColumn(index);}saveVisibleColumns();syncCatalogContextColumns?.();catalogTable.render();};
-    const setStickyColumns=(count:number)=>{stickyColumns=count;window.localStorage.setItem(stickyStorageKey,String(count));catalogTable?.updateSettings({fixedColumnsStart:count});setSaveState(count===2?'title and persons fixed':count===1?'title fixed':'fixed columns unlocked');};
-    const openCatalogHeaderMenu=(event:MouseEvent)=>{const groups=new Map<string,CatalogColumn[]>();catalogColumns.forEach((item)=>groups.set(item.group,[...(groups.get(item.group)||[]),item]));const fieldGroups:ContextMenuItem[]=[...groups].map(([group,items])=>({label:group,children:items.map((item)=>({label:String(item.column.title||item.key),checked:visibleColumns.has(item.key),action:()=>setColumnVisible(item.key,!visibleColumns.has(item.key))}))}));openContextMenu(event,[{label:'Fields',children:fieldGroups},{label:'Sticky columns',children:[{label:'Title + Persons',checked:stickyColumns===2,action:()=>setStickyColumns(2)},{label:'Title only',checked:stickyColumns===1,action:()=>setStickyColumns(1)},{label:'Unlock both',checked:stickyColumns===0,action:()=>setStickyColumns(0)}]},{label:'Show all fields',action:()=>catalogColumns.forEach((item)=>setColumnVisible(item.key,true))},{label:'Restore default fields',action:()=>catalogColumns.forEach((item)=>setColumnVisible(item.key,item.defaultVisible))}]);};
-    let tableHeight = Math.max(180, Math.floor(tableHost.getBoundingClientRect().height || element.getBoundingClientRect().height - filterBar.getBoundingClientRect().height));
-    catalogTable = new Handsontable(tableHost, {
-      data: filteredRows(),
-      columns: catalogColumns.map((item)=>item.column),
-      rowHeaders: false,
-      rowHeights: 28,
-      autoRowSize: false,
-      autoColumnSize: false,
-      columnHeaderHeight: 30,
-      width: '100%',
-      height: tableHeight,
-      renderAllRows: false,
-      renderAllColumns: false,
-      viewportRowRenderingOffset: currentPhoneResourceProfile() ? 5 : 20,
-      viewportColumnRenderingOffset: currentPhoneResourceProfile() ? 1 : 3,
-      stretchH: 'none',
-      fixedColumnsStart: stickyColumns,
-      hiddenColumns:{columns:catalogColumns.map((item,index)=>visibleColumns.has(item.key)?-1:index).filter((index)=>index>=0),indicators:true},
-      filters: true,
-      dropdownMenu: true,
-      multiColumnSorting: true,
-      manualColumnMove: true,
-      manualColumnResize: true,
-      copyPaste: true,
-      fillHandle: true,
-      contextMenu: false,
-      outsideClickDeselects: false,
-      beforeOnCellMouseDown: (_event, coords) => {
-        if (coords.row < 0) return;
-        const physicalRow = catalogTable?.toPhysicalRow(coords.row) ?? coords.row;
-        const row = catalogTable?.getSourceDataAtRow(physicalRow) as ReferenceRow | undefined;
-        if (row && selectedReferences.has(row.id)) {
-          dragSelectionBackup = [...selectedReferences];
+    const coreFieldKeys = new Set(['title', 'year', 'publisher', 'location', 'url', 'isbn', 'language', 'abstract']);
+    const extendedColumns: VirtualCatalogColumn<ReferenceRow>[] = BIBLATEX_FIELD_OPTIONS
+      .filter((field) => !('core' in field) && !coreFieldKeys.has(field.key))
+      .map((field) => ({
+        key: `biblatex:${field.key}`,
+        title: field.label,
+        group: field.group,
+        width: ['note', 'annotation'].includes(field.key) ? 260 : 160,
+        defaultVisible: false,
+        editableProp: `bibliographicFields.${field.key}`,
+        getValue: (row) => row.bibliographicFields?.[field.key] || '',
+      }));
+    const catalogColumns = [...coreColumns, ...extendedColumns];
+
+    const visibleStorageKey = 'seshat.catalog.visible-columns.v1';
+    const stickyStorageKey = 'seshat.catalog.sticky-columns.v1';
+    const storedVisible = (() => { try { const parsed = JSON.parse(window.localStorage.getItem(visibleStorageKey) || 'null'); return Array.isArray(parsed) ? new Set<string>(parsed) : null; } catch { return null; } })();
+    const visibleColumns = storedVisible || new Set(catalogColumns.filter((item) => item.defaultVisible).map((item) => item.key));
+    let stickyColumns = Math.max(0, Math.min(2, Number(window.localStorage.getItem(stickyStorageKey) ?? 2)));
+    const saveVisibleColumns = () => window.localStorage.setItem(visibleStorageKey, JSON.stringify([...visibleColumns]));
+
+    const effectiveVisibleColumns = () => {
+      const next = new Set(visibleColumns);
+      if (activeVirtualFolder === 'duplicates') next.add('filedIn');
+      if (activeVirtualFolder === 'inbox-audit') next.add('inboxAudit');
+      if (activeVirtualFolder === 'recently-read') next.add('lastReadAt');
+      return next;
+    };
+
+    const setColumnVisible = (key: string, visible: boolean) => {
+      if (visible) visibleColumns.add(key); else visibleColumns.delete(key);
+      saveVisibleColumns();
+      catalogTable?.setVisibleColumns(effectiveVisibleColumns());
+    };
+    const setStickyColumns = (count: number) => {
+      stickyColumns = count;
+      window.localStorage.setItem(stickyStorageKey, String(count));
+      catalogTable?.setStickyColumns(count);
+      setSaveState(count === 2 ? 'title and persons fixed' : count === 1 ? 'title fixed' : 'fixed columns unlocked');
+    };
+    const openCatalogHeaderMenu = (event: MouseEvent) => {
+      const groups = new Map<string, VirtualCatalogColumn<ReferenceRow>[]>();
+      catalogColumns.forEach((item) => groups.set(item.group, [...(groups.get(item.group) || []), item]));
+      const fieldGroups: ContextMenuItem[] = [...groups].map(([group, items]) => ({
+        label: group,
+        children: items.map((item) => ({
+          label: item.title,
+          checked: visibleColumns.has(item.key),
+          action: () => setColumnVisible(item.key, !visibleColumns.has(item.key)),
+        })),
+      }));
+      openContextMenu(event, [
+        { label: 'Fields', children: fieldGroups },
+        {
+          label: 'Sticky columns',
+          children: [
+            { label: 'Title + Persons', checked: stickyColumns === 2, action: () => setStickyColumns(2) },
+            { label: 'Title only', checked: stickyColumns === 1, action: () => setStickyColumns(1) },
+            { label: 'Unlock both', checked: stickyColumns === 0, action: () => setStickyColumns(0) },
+          ],
+        },
+        { label: 'Show all fields', action: () => catalogColumns.forEach((item) => setColumnVisible(item.key, true)) },
+        { label: 'Restore default fields', action: () => catalogColumns.forEach((item) => setColumnVisible(item.key, item.defaultVisible)) },
+      ]);
+    };
+
+    catalogTable = createVirtualCatalogTable<ReferenceRow>({
+      container: tableHost,
+      columns: catalogColumns,
+      visibleColumns: effectiveVisibleColumns(),
+      stickyColumns,
+      selectedIds: selectedReferences,
+      getRowClass: (row, index, rows) => {
+        if (activeVirtualFolder !== 'duplicates') return [];
+        const key = duplicateFingerprint(row);
+        const prev = index > 0 ? rows[index - 1] : undefined;
+        const classes = ['duplicate-group-row'];
+        if (!prev || duplicateFingerprint(prev) !== key) classes.push('duplicate-group-start');
+        return classes;
+      },
+      onSelectionChange: (ids, primaryId) => {
+        if (primaryId) {
+          activeReference = primaryId;
+          treeSelectionAnchor = primaryId;
+          renderProperties(primaryId);
+        }
+        syncTreeSelection();
+        setSaveState(`${ids.length} selected`);
+      },
+      onRowDoubleClick: (row, columnKey, event) => {
+        if (columnKey === 'persons') {
+          if (row.access !== 'viewer') openContributorEditor(row);
+          return;
+        }
+        controller.openDocument(row.id, event.altKey);
+      },
+      onRowContextMenu: (_row, event) => {
+        const ids = selectedIds();
+        if (!ids.length) return;
+        openContextMenu(event, referenceMenuItems(ids));
+      },
+      onHeaderContextMenu: (event) => openCatalogHeaderMenu(event),
+      onCellEdit: (row, prop, value) => {
+        if (prop.startsWith('bibliographicFields.')) {
+          const fieldKey = prop.slice('bibliographicFields.'.length);
+          row.bibliographicFields = { ...row.bibliographicFields, [fieldKey]: value };
         } else {
-          dragSelectionBackup = null;
+          (row as any)[prop] = prop === 'year' ? (Number(value) || value) : value;
         }
+        scheduleSave(row);
+        if (prop === 'type' && activeReference === row.id) renderProperties(row.id);
       },
-      beforeBeginEditing: () => {
-        const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-        if (isTouchDevice && !isLongPressEditing) {
-          return false;
-        }
+      onRowDragStart: (_row, event) => {
+        setOpenDragData(event.dataTransfer, [...selectedReferences]);
       },
-      cells: (row) => visibleCatalogRows[row]?.access === 'viewer' ? { readOnly: true } : {},
-      licenseKey: 'non-commercial-and-evaluation',
-      afterChange: (changes, source) => {
-        if (!changes?.length || ['loadData', 'rollback'].includes(String(source))) return;
-        const touched = new Set<string>();let typeChanged=false;
-        for (const [visualRow,property] of changes) {
-          const physicalRow = catalogTable?.toPhysicalRow(Number(visualRow)) ?? Number(visualRow);
-          const row = catalogTable?.getSourceDataAtRow(physicalRow) as ReferenceRow | undefined;
-          if (row?.id) touched.add(row.id);
-          if(property==='type')typeChanged=true;
-        }
-        touched.forEach((id) => { const row = references.get(id); if (row) scheduleSave(row); });
-        if(typeChanged&&activeReference)renderProperties(activeReference);
-      },
-      afterRenderer: (cell,visualRow) => {
-        const physical=catalogTable?.toPhysicalRow(visualRow) ?? visualRow; const row=catalogTable?.getSourceDataAtRow(physical) as ReferenceRow | undefined; cell.draggable=Boolean(row);
-        cell.classList.remove('duplicate-group-cell','duplicate-group-start');
-        if(activeVirtualFolder==='duplicates'&&row){
-          const key=duplicateFingerprint(row);const previousPhysical=visualRow>0?(catalogTable?.toPhysicalRow(visualRow-1)??visualRow-1):-1;const previous=previousPhysical>=0?catalogTable?.getSourceDataAtRow(previousPhysical) as ReferenceRow|undefined:undefined;
-          cell.classList.add('duplicate-group-cell');cell.classList.toggle('duplicate-group-start',!previous||duplicateFingerprint(previous)!==key);
-        }
-      },
-      afterOnCellMouseDown: (event, coords) => {
-        if (coords.row < 0) return;
-        const physicalRow = catalogTable?.toPhysicalRow(coords.row) ?? coords.row;
-        const row = catalogTable?.getSourceDataAtRow(physicalRow) as ReferenceRow | undefined;
-        if (!row) return;
-        if (event.button === 2 && !selectedReferences.has(row.id)) {
-          selectedReferences.clear();
-          selectedReferences.add(row.id);
-          treeSelectionAnchor = row.id;
-          catalogTable?.selectCell(coords.row, Math.max(0, coords.col));
-          syncTreeSelection();
-        }
-        if (event.detail === 2 && catalogTable?.colToProp(coords.col) === 'contributorsDisplay') { if (row.access !== 'viewer') openContributorEditor(row); return; }
-        if (event.detail === 2) controller.openDocument(row.id, event.altKey);
-      },
-      afterSelectionEnd: (row, _column, row2) => {
-        selectedReferences.clear();
-        for (let visual = Math.min(row, row2); visual <= Math.max(row, row2); visual += 1) {
-          const physical = catalogTable?.toPhysicalRow(visual) ?? visual;
-          const selected = catalogTable?.getSourceDataAtRow(physical) as ReferenceRow | undefined;
-          if (selected?.id) selectedReferences.add(selected.id);
-        }
-        const first = [...selectedReferences][0]; if (first) { activeReference = first; treeSelectionAnchor = first; renderProperties(first); }
-        syncTreeSelection(); setSaveState(`${selectedReferences.size} selected`);
+      onRowFileDrop: (row, file) => {
+        if (row.access === 'owner') void replaceAssociatedFile(row.id, file);
       },
     });
-    const filedInColumnIndex=catalogColumns.findIndex((item)=>item.key==='filedIn');
-    const inboxAuditColumnIndex=catalogColumns.findIndex((item)=>item.key==='inboxAudit');
-    const lastReadColumnIndex=catalogColumns.findIndex((item)=>item.key==='lastReadAt');
-    syncCatalogContextColumns=()=>{if(!catalogTable)return;const hidden=catalogTable.getPlugin('hiddenColumns');if(filedInColumnIndex>=0){if(activeVirtualFolder==='duplicates'||visibleColumns.has('filedIn'))hidden.showColumn(filedInColumnIndex);else hidden.hideColumn(filedInColumnIndex);}if(inboxAuditColumnIndex>=0){if(activeVirtualFolder==='inbox-audit'||visibleColumns.has('inboxAudit'))hidden.showColumn(inboxAuditColumnIndex);else hidden.hideColumn(inboxAuditColumnIndex);}if(lastReadColumnIndex>=0){if(activeVirtualFolder==='recently-read'||visibleColumns.has('lastReadAt'))hidden.showColumn(lastReadColumnIndex);else hidden.hideColumn(lastReadColumnIndex);}catalogTable.render();};
-    syncCatalogContextColumns();
-    resizeObserver = new ResizeObserver(([entry]) => {
-      const nextHeight = Math.floor(entry.contentRect.height);
-      if (!catalogTable || nextHeight < 1 || nextHeight === tableHeight) return;
-      tableHeight = nextHeight;
-      catalogTable.updateSettings({ height: tableHeight });
-    });
-    resizeObserver.observe(tableHost);
-    if (catalogFilterStatus) {const groups=activeVirtualFolder==='duplicates'?duplicateSnapshot().groups.length:0;catalogFilterStatus.textContent=activeVirtualFolder==='duplicates'?`${visibleCatalogRows.length} duplicate items · ${groups} groups`:`${visibleCatalogRows.length} / ${payload.references.length}`;}
+
+    catalogTable.loadData(filteredRows());
+    syncCatalogContextColumns = () => {
+      catalogTable?.setVisibleColumns(effectiveVisibleColumns());
+    };
+    if (catalogFilterStatus) {
+      const groups = activeVirtualFolder === 'duplicates' ? duplicateSnapshot().groups.length : 0;
+      catalogFilterStatus.textContent = activeVirtualFolder === 'duplicates'
+        ? `${visibleCatalogRows.length} duplicate items · ${groups} groups`
+        : `${visibleCatalogRows.length} / ${payload.references.length}`;
+    }
   };
 
   const panel = (className: string): HTMLElement => {
@@ -3315,10 +3239,61 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     } };
   };
 
+  const tabIconSvgForPanel = (panelId: string, componentName = ''): string => {
+    const key = `${componentName} ${panelId}`.toLowerCase();
+    if (key.includes('catalog')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3.5" width="12" height="11" rx="1.5"></rect><path d="M3 7h12M7.5 7v7.5"></path></svg>';
+    if (key.includes('ghost')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 14.5V8.5a4.5 4.5 0 0 1 9 0v6l-1.8-1.2-1.7 1.2-1.7-1.2-1.8 1.2-2-1.2Z"></path><circle cx="7.4" cy="8.2" r="0.65" fill="currentColor" stroke="none"></circle><circle cx="10.6" cy="8.2" r="0.65" fill="currentColor" stroke="none"></circle></svg>';
+    if (key.includes('graph')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="4.5" cy="9" r="1.75"></circle><circle cx="13" cy="4.5" r="1.75"></circle><circle cx="13" cy="13.5" r="1.75"></circle><path d="m6.1 8.1 5.3-2.7M6.1 9.9l5.3 2.7"></path></svg>';
+    if (key.includes('search')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="8" cy="8" r="4.5"></circle><path d="m11.5 11.5 3.5 3.5"></path></svg>';
+    if (key.includes('agent')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5 10.6 7.4 15.5 9l-4.9 1.6L9 15.5l-1.6-4.9L2.5 9l4.9-1.6Z"></path></svg>';
+    if (key.includes('annotation')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 13.5 7.5 13 14 6.5 11.5 4 5 10.5 4 13.5Z"></path></svg>';
+    if (key.includes('structure')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 5h10M4 9h7M4 13h9"></path></svg>';
+    if (key.includes('text:')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 4h9M4.5 7.5h9M4.5 11h6.5M4.5 14.5h4.5"></path></svg>';
+    if (key.includes('bibliography')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4.5h9.5v9.5H4zM6.5 4.5v9.5"></path></svg>';
+    return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M5 3.5h5.5L13.5 6.5v8H5z"></path><path d="M10.5 3.5v3h3"></path></svg>';
+  };
+
+  const createSeshatTabRenderer = (panelId: string): ITabRenderer => {
+    const element = document.createElement('div');
+    element.className = 'seshat-dv-tab';
+    const icon = document.createElement('span');
+    icon.className = 'seshat-dv-tab-icon';
+    const label = document.createElement('span');
+    label.className = 'seshat-dv-tab-label';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'seshat-dv-tab-close';
+    closeBtn.setAttribute('aria-label', 'Close tab');
+    closeBtn.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9"></path></svg>';
+    element.append(icon, label, closeBtn);
+    let disposeTitle: { dispose(): void } | undefined;
+    return {
+      element,
+      init(params) {
+        const componentName = String((params.api as any)?.panel?.view?.contentComponent || '');
+        icon.innerHTML = tabIconSvgForPanel(panelId, componentName);
+        const syncTitle = (title?: string) => {
+          const text = String(title || params.api.title || '').trim() || 'Tab';
+          label.textContent = text;
+          element.title = text;
+        };
+        syncTitle(params.api.title);
+        disposeTitle = params.api.onDidTitleChange((event) => syncTitle(event.title));
+        closeBtn.addEventListener('pointerdown', (event) => event.stopPropagation());
+        closeBtn.addEventListener('click', (event) => { event.stopPropagation(); params.api.close(); });
+      },
+      dispose() {
+        disposeTitle?.dispose();
+      },
+    };
+  };
+
   api = createDockview(host, {
     className: 'seshat-dockview',
     scrollbars: 'native',
     singleTabMode: 'default',
+    defaultTabComponent: 'seshat-tab',
+    createTabComponent: (options) => createSeshatTabRenderer(options.id),
     createComponent: (options) => {
       const name = options.name;
       if (name === 'catalog') {
@@ -4183,11 +4158,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       const escaped=CSS.escape(referenceId);
       const row=tree.querySelector<HTMLElement>(`[data-reference-id="${escaped}"]`);
       row?.scrollIntoView({block:'center',behavior:attempts===1?'smooth':'auto'});row?.focus({preventScroll:true});
-      if(catalogTable){
-        const physicalRow=visibleCatalogRows.findIndex((item)=>item.id===referenceId);
-        const visualRow=physicalRow>=0?catalogTable.toVisualRow(physicalRow):-1;
-        if(visualRow>=0){catalogTable.selectCell(visualRow,0);catalogTable.scrollViewportTo(visualRow,0);return;}
-      }
+      if (catalogTable && catalogTable.scrollToId(referenceId)) return;
       if(attempts<12)window.requestAnimationFrame(reveal);
     };
     window.requestAnimationFrame(reveal);
@@ -4749,6 +4720,50 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     const kind = button.dataset.openTool as ToolKind;
     controller.openTool(kind, kind === 'graph' ? null : undefined);
   }));
+  mountCommandPalette({
+    getItems: (): CommandPaletteItem[] => {
+      const commands: CommandPaletteItem[] = [
+        { id: 'cmd:catalog', category: 'command', title: 'Open Catalog', subtitle: 'Focus the main bibliography table', searchText: 'open catalog table bibliography', run: () => controller.openCatalog() },
+        { id: 'cmd:search', category: 'command', title: 'Corpus Search', subtitle: 'Hybrid lexical, semantic & graph search', searchText: 'corpus search hybrid semantic find', run: () => controller.openTool('search') },
+        { id: 'cmd:graph', category: 'command', title: 'Knowledge Graph', subtitle: 'Explore global citation and concept graph', searchText: 'knowledge graph citations concepts', run: () => controller.openTool('graph', null) },
+        ...(payload.ghostSearchEnabled ? [{ id: 'cmd:ghost', category: 'command' as const, title: 'Ghost Libraries', subtitle: 'Search offline Swarmholler catalog', searchText: 'ghost libraries swarmholler books torrents', run: () => controller.openTool('ghost') }] : []),
+        { id: 'cmd:agent', category: 'command', title: 'AI agent', subtitle: 'Open workspace AI pod', searchText: 'ai agent assistant', run: () => controller.openTool('agent') },
+        { id: 'cmd:workspaces', category: 'command', title: 'Workspaces', subtitle: 'Switch or save Dockview layouts', searchText: 'workspaces layouts pods', run: () => root.querySelector<HTMLButtonElement>('[data-open-workspaces]')?.click() },
+        { id: 'cmd:sidebar', category: 'command', title: 'Toggle Sidebar', shortcut: '⌘\\', searchText: 'toggle sidebar collapse expand navigation', run: () => { const collapsed = root.classList.contains('collapsed-sidebar'); window.dispatchEvent(new CustomEvent('seshat:set-sidebar', { detail: { collapsed: !collapsed } })); } },
+        { id: 'cmd:properties', category: 'command', title: 'Toggle Item Properties', searchText: 'toggle properties inspector sidebar metadata', run: () => root.classList.toggle('properties-open') },
+        { id: 'cmd:theme', category: 'command', title: 'Toggle Dark / Light Theme', searchText: 'toggle theme dark light appearance', run: () => root.querySelector<HTMLButtonElement>('[data-toggle-theme]')?.click() },
+        { id: 'cmd:console', category: 'command', title: 'Toggle Activity Console', shortcut: '⇧C', searchText: 'activity openalex console logs', run: () => root.querySelector<HTMLButtonElement>('[data-workspace-console-button]')?.click() },
+        { id: 'cmd:fullscreen', category: 'command', title: 'Toggle Fullscreen', searchText: 'fullscreen focus mode zen', run: () => root.querySelector<HTMLButtonElement>('[data-toggle-fullscreen]')?.click() },
+      ];
+      const libs: CommandPaletteItem[] = payload.libraries.map((lib) => ({
+        id: `lib:${lib.id}`,
+        category: 'library',
+        title: lib.name,
+        subtitle: `${lib.itemCount} items`,
+        badge: lib.access === 'viewer' ? 'shared' : 'library',
+        searchText: `library folder ${lib.name} ${lib.description || ''}`,
+        run: () => {
+          activeLibrary = lib.id;
+          activeVirtualFolder = null;
+          activeSmartFolder = null;
+          activeKeyword = null;
+          refreshTable();
+          renderTree(search.value);
+          controller.openCatalog();
+        },
+      }));
+      const refs: CommandPaletteItem[] = payload.references.map((ref) => ({
+        id: `ref:${ref.id}`,
+        category: 'reference',
+        title: plainInlineTitle(ref.title) || 'Untitled',
+        subtitle: [ref.contributorsDisplay, ref.year, ref.citeKey ? `@${ref.citeKey}` : ''].filter(Boolean).join(' · '),
+        badge: ref.fileType !== '—' ? ref.fileType : undefined,
+        searchText: `${ref.title} ${ref.contributorsDisplay} ${ref.citeKey} ${ref.year} ${ref.tags} ${ref.isbn}`,
+        run: ({ split }) => controller.openDocument(ref.id, split),
+      }));
+      return [...commands, ...libs, ...refs];
+    },
+  });
   const zoteroButton=root.querySelector<HTMLButtonElement>('[data-zotero-sync]');
   if(zoteroButton){
     type ZoteroLiveStatus={connected?:boolean;syncing?:boolean;lastSyncedAt?:string;lastCheckedAt?:string;lastError?:string;libraryVersion?:number};
