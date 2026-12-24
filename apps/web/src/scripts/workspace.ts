@@ -30,7 +30,6 @@ import { catalogKeywordFacets, referenceMatchesCatalogFacet } from '../lib/keywo
 import { mountGhostSearchPod } from '../lib/ghost-search-pod';
 import { mountMaintainLibraryPod } from '../lib/maintain-library-pod';
 import { isOrchestrationTag } from '../lib/library-maintenance';
-import { buildMagnetUri } from '../lib/ghost-search';
 import { mountCommandPalette, type CommandPaletteItem } from '../lib/command-palette';
 
 const forceX=(d3Force3d as any).forceX as (x?:number|((node:any)=>number))=>any;
@@ -862,7 +861,10 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     const auditCandidate = editableIds.length === 1 ? inboxAuditState.byId.get(editableIds[0])?.candidateId : undefined;
     const singleGhostRef = ids.length === 1 ? references.get(ids[0]) : undefined;
     const ghostMeta = singleGhostRef?.ghostSearch || null;
-    const ghostMagnet = ghostMeta?.btih ? buildMagnetUri(ghostMeta.btih, ghostMeta.torrentName || singleGhostRef?.title) : null;
+    const ghostBtih = String(ghostMeta?.btih || '').trim();
+    const ghostMagnet = (/^[a-fA-F0-9]{40}$/.test(ghostBtih) || /^[A-Z2-7]{32}$/i.test(ghostBtih))
+      ? `magnet:?xt=urn:btih:${ghostBtih.toLowerCase()}&dn=${encodeURIComponent(ghostMeta?.torrentName || singleGhostRef?.title || '')}`
+      : null;
     const ghostMenuItems: ContextMenuItem[] = ghostMeta ? [
       ...(ghostMagnet ? [
         { label: 'Open magnet (local client)', action: () => { void navigator.clipboard?.writeText(ghostMagnet).catch(() => undefined); window.location.href = ghostMagnet; setSaveState('Magnet copied and sent to local client'); } },
