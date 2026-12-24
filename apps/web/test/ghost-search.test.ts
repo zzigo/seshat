@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   buildMagnetUri,
   ghostHitToStubInput,
+  normalizeCoverCacheKey,
   normalizeSwarmhollerHit,
   normalizeSwarmhollerUrl,
 } from '../src/lib/ghost-search';
@@ -78,12 +79,20 @@ test('never exposes server-side BitTorrent downloads and enforces access gating'
   const statusRoute = await readFile(new URL('../src/pages/api/ghost-search/status.ts', import.meta.url), 'utf8');
   const manifestRoute = await readFile(new URL('../src/pages/api/ghost-search/manifest.ts', import.meta.url), 'utf8');
   const stubRoute = await readFile(new URL('../src/pages/api/ghost-search/stub.ts', import.meta.url), 'utf8');
+  const coverRoute = await readFile(new URL('../src/pages/api/ghost-search/cover.ts', import.meta.url), 'utf8');
 
   assert.doesNotMatch(clientSrc, /\/save\b/);
   assert.match(workspaceAstro, /ghostSearchEnabled && <button[^>]*data-open-tool="ghost"/);
   assert.match(adminAstro, /grant-ghost-search/);
   assert.match(adminAstro, /revoke-ghost-search/);
-  for (const route of [searchRoute, statusRoute, manifestRoute, stubRoute]) {
+  for (const route of [searchRoute, statusRoute, manifestRoute, stubRoute, coverRoute]) {
     assert.match(route, /ghostSearchAllowed\(session,\s*ownerKey\)/);
   }
+});
+
+test('deduplicates cover cache keys across punctuation and secondary authors', () => {
+  assert.equal(
+    normalizeCoverCacheKey('The Left Hand of Darkness!', 'Ursula K. Le Guin; Intro by Someone'),
+    normalizeCoverCacheKey('the left hand of darkness', 'Ursula K. Le Guin'),
+  );
 });

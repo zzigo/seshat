@@ -38,6 +38,102 @@ export interface GhostSearchResponse {
 
 const DEFAULT_SWARMHOLLER_URL = 'http://127.0.0.1:8743';
 const PAGE_SIZE = 40;
+const COVER_CACHE_MAX = 2000;
+const COVER_CACHE_TTL_MS = 1000 * 60 * 60 * 24;
+
+interface CoverCacheEntry {
+  url: string | null;
+  provider: 'openlibrary' | 'google-books' | null;
+  expiresAt: number;
+}
+
+const coverCache = new Map<string, CoverCacheEntry>();
+
+export const normalizeCoverCacheKey = (title: string, author = ''): string => {
+  const cleanTitle = cleanString(title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 120);
+  const firstAuthor = cleanString(author).split(/[;,]/)[0]?.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 60) || '';
+  return `${cleanTitle}|${firstAuthor}`;
+};
+
+const writeCoverCache = (key: string, entry: CoverCacheEntry) => {
+  if (coverCache.size >= COVER_CACHE_MAX) {
+    const oldest = coverCache.keys().next().value;
+    if (oldest !== undefined) coverCache.delete(oldest);
+  }
+  coverCache.set(key, entry);
+};
+
+export const lookupGhostCover = async (params: {
+  title: string;
+  author?: string;
+  year?: string;
+}): Promise<{ url: string | null; provider: 'openlibrary' | 'google-books' | null }> => {
+  const title = cleanString(params.title).slice(0, 180);
+  const author = cleanString(params.author).slice(0, 120);
+  if (!title) return { url: null, provider: null };
+
+  const key = normalizeCoverCacheKey(title, author);
+  const cached = coverCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { url: cached.url, provider: cached.provider };
+  }
+
+  // 1. Open Library (free, fast, no API key needed)
+  try {
+    const olUrl = new URL('https://openlibrary.org/search.json');
+    olUrl.searchParams.set('title', title);
+    if (author) olUrl.searchParams.set('author', author.split(/[;,]/)[0]?.trim() || author);
+    olUrl.searchParams.set('fields', 'cover_i,title,author_name');
+    olUrl.searchParams.set('limit', '3');
+    const res = await fetch(olUrl, {
+      headers: { 'user-agent': 'Seshat/0.1 (https://seshat.zztt.org)' },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (res.ok) {
+      const payload = await res.json().catch(() => null) as { docs?: Array<{ cover_i?: number }> } | null;
+      const coverId = payload?.docs?.find((doc) => Number.isFinite(Number(doc.cover_i)) && Number(doc.cover_i) > 0)?.cover_i;
+      if (coverId) {
+        const url = `https://covers.openlibrary.org/b/id/${coverId}-M.jpg`;
+        writeCoverCache(key, { url, provider: 'openlibrary', expiresAt: Date.now() + COVER_CACHE_TTL_MS });
+        return { url, provider: 'openlibrary' };
+      }
+    }
+  } catch {
+    // Fall through to Google Books
+  }
+
+  // 2. Google Books fallback (when key is configured)
+  const googleKey = String(process.env.GOOGLE_BOOKS_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  if (googleKey) {
+    try {
+      const gbUrl = new URL('https://www.googleapis.com/books/v1/volumes');
+      const authorPart = author ? ` inauthor:${author.split(/[;,]/)[0]?.trim() || author}` : '';
+      gbUrl.searchParams.set('q', `intitle:${title}${authorPart}`);
+      gbUrl.searchParams.set('maxResults', '3');
+      gbUrl.searchParams.set('fields', 'items(volumeInfo(imageLinks))');
+      gbUrl.searchParams.set('key', googleKey);
+      const res = await fetch(gbUrl, { signal: AbortSignal.timeout(4500) });
+      if (res.ok) {
+        const payload = await res.json().catch(() => null) as {
+          items?: Array<{ volumeInfo?: { imageLinks?: { thumbnail?: string; smallThumbnail?: string } } }>;
+        } | null;
+        const rawThumb = payload?.items
+          ?.map((item) => item.volumeInfo?.imageLinks?.thumbnail || item.volumeInfo?.imageLinks?.smallThumbnail)
+          .find(Boolean);
+        if (rawThumb) {
+          const url = rawThumb.replace(/^http:\/\//i, 'https://').replace(/&edge=curl/i, '');
+          writeCoverCache(key, { url, provider: 'google-books', expiresAt: Date.now() + COVER_CACHE_TTL_MS });
+          return { url, provider: 'google-books' };
+        }
+      }
+    } catch {
+      // Fall through to null
+    }
+  }
+
+  writeCoverCache(key, { url: null, provider: null, expiresAt: Date.now() + 1000 * 60 * 30 });
+  return { url: null, provider: null };
+};
 
 export const normalizeSwarmhollerUrl = (raw = process.env.SWARMHOLLER_URL): string => {
   const candidate = String(raw || '').trim() || DEFAULT_SWARMHOLLER_URL;

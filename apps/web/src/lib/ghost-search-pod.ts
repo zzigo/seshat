@@ -15,6 +15,31 @@ export interface MountGhostSearchPodOptions {
   addMobileCloseButton?: (header: HTMLElement) => void;
 }
 
+type ViewMode = 'gallery' | 'list';
+const VIEW_STORAGE_KEY = 'seshat.ghost.view.v1';
+
+const COVER_PALETTES = [
+  { bg: '#2c3e50', fg: '#f4efe6', accent: '#c9a66b' },
+  { bg: '#5a2a27', fg: '#f6efe8', accent: '#d9b08c' },
+  { bg: '#264236', fg: '#eef3ee', accent: '#b7c9a8' },
+  { bg: '#3e3347', fg: '#f2edf6', accent: '#cbb8d9' },
+  { bg: '#4a3d28', fg: '#f6f1e6', accent: '#d8be8a' },
+  { bg: '#243b4a', fg: '#edf4f7', accent: '#9bc1d1' },
+  { bg: '#3d3a36', fg: '#f2efe9', accent: '#c7beb0' },
+];
+
+const paletteForTitle = (title: string) => {
+  let hash = 0;
+  for (let i = 0; i < title.length; i += 1) hash = ((hash << 5) - hash + title.charCodeAt(i)) | 0;
+  return COVER_PALETTES[Math.abs(hash) % COVER_PALETTES.length];
+};
+
+const coverKeyForHit = (hit: GhostSearchHit): string => {
+  const title = hit.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 120);
+  const author = hit.author.split(/[;,]/)[0]?.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().slice(0, 60) || '';
+  return `${title}|${author}`;
+};
+
 const formatBytes = (value: number): string => {
   if (!Number.isFinite(value) || value <= 0) return '';
   if (value < 1024) return `${value} B`;
@@ -117,6 +142,27 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
   statusBar.className = 'ghost-pod-status';
   const statusText = document.createElement('span');
   statusText.textContent = 'Ready · query local Swarmholler catalog';
+
+  const controlsRight = document.createElement('div');
+  controlsRight.className = 'ghost-pod-controls';
+
+  const viewToggle = document.createElement('div');
+  viewToggle.className = 'ghost-view-toggle';
+  viewToggle.setAttribute('role', 'group');
+  viewToggle.setAttribute('aria-label', 'Results layout');
+
+  const galleryBtn = document.createElement('button');
+  galleryBtn.type = 'button';
+  galleryBtn.textContent = 'Gallery';
+  galleryBtn.dataset.viewMode = 'gallery';
+
+  const listBtn = document.createElement('button');
+  listBtn.type = 'button';
+  listBtn.textContent = 'List';
+  listBtn.dataset.viewMode = 'list';
+
+  viewToggle.append(galleryBtn, listBtn);
+
   const pager = document.createElement('div');
   pager.className = 'ghost-pod-pager';
   const prevBtn = document.createElement('button');
@@ -128,15 +174,67 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
   nextBtn.textContent = 'Next';
   nextBtn.disabled = true;
   pager.append(prevBtn, nextBtn);
-  statusBar.append(statusText, pager);
+
+  controlsRight.append(viewToggle, pager);
+  statusBar.append(statusText, controlsRight);
 
   const resultsEl = document.createElement('div');
   resultsEl.className = 'ghost-pod-results';
 
   element.replaceChildren(header, statusBar, resultsEl);
 
+  let viewMode: ViewMode = window.localStorage.getItem(VIEW_STORAGE_KEY) === 'list' ? 'list' : 'gallery';
   let currentOffset = 0;
+  let lastResponse: GhostSearchResponse | null = null;
   let activeController: AbortController | null = null;
+  let coverObserver: IntersectionObserver | null = null;
+
+  // Deduplicate cover lookups across editions and view switches, with gentle concurrency limit.
+  const coverCache = new Map<string, Promise<string | null>>();
+  let inFlightCovers = 0;
+  const coverQueue: Array<() => void> = [];
+  const runCoverSlot = <T>(task: () => Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+    const start = () => {
+      inFlightCovers += 1;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          inFlightCovers -= 1;
+          coverQueue.shift()?.();
+        });
+    };
+    if (inFlightCovers < 4) start();
+    else coverQueue.push(start);
+  });
+
+  const resolveCoverUrl = (hit: GhostSearchHit): Promise<string | null> => {
+    const key = coverKeyForHit(hit);
+    const existing = coverCache.get(key);
+    if (existing) return existing;
+    const pending = runCoverSlot(async () => {
+      const params = new URLSearchParams({ title: hit.title });
+      if (hit.author) params.set('author', hit.author);
+      if (hit.year) params.set('year', hit.year);
+      try {
+        const res = await fetch(`/api/ghost-search/cover?${params.toString()}`);
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null) as { url?: string | null } | null;
+        return data?.url || null;
+      } catch {
+        return null;
+      }
+    });
+    coverCache.set(key, pending);
+    return pending;
+  };
+
+  const syncViewButtons = () => {
+    galleryBtn.classList.toggle('is-active', viewMode === 'gallery');
+    listBtn.classList.toggle('is-active', viewMode === 'list');
+    galleryBtn.setAttribute('aria-pressed', String(viewMode === 'gallery'));
+    listBtn.setAttribute('aria-pressed', String(viewMode === 'list'));
+  };
+  syncViewButtons();
 
   const setStatus = (message: string, isError = false) => {
     statusText.textContent = message;
@@ -144,6 +242,7 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
   };
 
   const renderEmpty = (message: string) => {
+    coverObserver?.disconnect();
     resultsEl.replaceChildren();
     const empty = document.createElement('div');
     empty.className = 'ghost-pod-empty';
@@ -196,7 +295,7 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
       });
       const payload = await response.json().catch(() => ({})) as { reference?: any; error?: string };
       if (!response.ok) throw new Error(payload.error || 'Could not add citation stub');
-      button.textContent = 'Added to Seshat';
+      button.textContent = 'Added';
       button.classList.add('is-done');
       if (payload.reference) onStubCreated?.(payload.reference);
     } catch (error) {
@@ -206,88 +305,19 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
     }
   };
 
-  const renderResults = (data: GhostSearchResponse) => {
-    resultsEl.replaceChildren();
-    if (!data.hits.length) {
-      renderEmpty('No matching records in the local Swarmholler index.');
-      return;
-    }
+  const buildActionButtons = (hit: GhostSearchHit, localMatch: GhostPodReferenceMatch | null, compact: boolean): HTMLElement => {
+    const actions = document.createElement('div');
+    actions.className = 'ghost-hit-actions';
 
-    const list = document.createElement('div');
-    list.className = 'ghost-pod-list';
+    if (hit.magnetUri) {
+      const openMagnet = document.createElement('a');
+      openMagnet.className = 'ghost-action-btn is-primary';
+      openMagnet.href = hit.magnetUri;
+      openMagnet.textContent = compact ? 'Magnet' : 'Open magnet (local)';
+      openMagnet.title = 'Opens in your local BitTorrent client';
+      actions.append(openMagnet);
 
-    for (const hit of data.hits) {
-      const card = document.createElement('article');
-      card.className = 'ghost-hit';
-
-      const top = document.createElement('div');
-      top.className = 'ghost-hit-head';
-
-      const heading = document.createElement('h3');
-      heading.className = 'ghost-hit-title';
-      heading.textContent = hit.title;
-
-      const pills = document.createElement('div');
-      pills.className = 'ghost-hit-pills';
-
-      if (hit.format) {
-        const fmt = document.createElement('span');
-        fmt.className = 'ghost-pill ghost-pill-format';
-        fmt.textContent = hit.format.toUpperCase();
-        pills.append(fmt);
-      }
-      if (hit.catalog) {
-        const cat = document.createElement('span');
-        cat.className = 'ghost-pill';
-        cat.textContent = hit.catalog;
-        pills.append(cat);
-      }
-
-      const localMatch = findLocalMatch(hit);
-      if (localMatch) {
-        const inCat = document.createElement('button');
-        inCat.type = 'button';
-        inCat.className = 'ghost-pill ghost-pill-local';
-        inCat.textContent = `In catalog · @${localMatch.citeKey}`;
-        inCat.title = `Open "${localMatch.title}" in Seshat`;
-        inCat.addEventListener('click', () => onOpenReference?.(localMatch.id));
-        pills.append(inCat);
-      }
-
-      top.append(heading, pills);
-      card.append(top);
-
-      const meta = document.createElement('div');
-      meta.className = 'ghost-hit-meta';
-      const metaParts = [
-        hit.author,
-        hit.year,
-        hit.lang ? hit.lang.toUpperCase() : '',
-        formatBytes(hit.filesize),
-        hit.doi ? `DOI ${hit.doi}` : '',
-        hit.md5 ? `MD5 ${hit.md5.slice(0, 10)}…` : '',
-      ].filter(Boolean);
-      meta.textContent = metaParts.join(' · ');
-      card.append(meta);
-
-      if (hit.torrentName) {
-        const releaseLine = document.createElement('div');
-        releaseLine.className = 'ghost-hit-release';
-        releaseLine.textContent = `Release: ${hit.torrentName}`;
-        card.append(releaseLine);
-      }
-
-      const actions = document.createElement('div');
-      actions.className = 'ghost-hit-actions';
-
-      if (hit.magnetUri) {
-        const openMagnet = document.createElement('a');
-        openMagnet.className = 'ghost-action-btn is-primary';
-        openMagnet.href = hit.magnetUri;
-        openMagnet.textContent = 'Open magnet (local)';
-        openMagnet.title = 'Opens in your local BitTorrent client';
-        actions.append(openMagnet);
-
+      if (!compact) {
         const copyMagnet = document.createElement('button');
         copyMagnet.type = 'button';
         copyMagnet.className = 'ghost-action-btn';
@@ -299,57 +329,257 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
         });
         actions.append(copyMagnet);
       }
-
-      if (hit.hasManifest) {
-        const manifestBtn = document.createElement('button');
-        manifestBtn.type = 'button';
-        manifestBtn.className = 'ghost-action-btn';
-        manifestBtn.textContent = 'Download .torrent';
-        manifestBtn.title = 'Downloads only the .torrent metadata file to your computer';
-        manifestBtn.addEventListener('click', () => void downloadManifest(hit, manifestBtn));
-        actions.append(manifestBtn);
-      }
-
-      const externalUrl = hit.url || (hit.doi ? `https://doi.org/${encodeURIComponent(hit.doi)}` : '');
-      if (externalUrl) {
-        const openLink = document.createElement('a');
-        openLink.className = 'ghost-action-btn';
-        openLink.href = externalUrl;
-        openLink.target = '_blank';
-        openLink.rel = 'noopener noreferrer';
-        openLink.textContent = hit.url ? 'Open source' : 'Open DOI';
-        actions.append(openLink);
-      }
-
-      if (hit.md5) {
-        const copyMd5 = document.createElement('button');
-        copyMd5.type = 'button';
-        copyMd5.className = 'ghost-action-btn';
-        copyMd5.textContent = 'Copy MD5';
-        copyMd5.addEventListener('click', async () => {
-          const ok = await copyText(hit.md5);
-          copyMd5.textContent = ok ? 'Copied!' : 'Copy failed';
-          window.setTimeout(() => { copyMd5.textContent = 'Copy MD5'; }, 1200);
-        });
-        actions.append(copyMd5);
-      }
-
-      if (!localMatch) {
-        const stubBtn = document.createElement('button');
-        stubBtn.type = 'button';
-        stubBtn.className = 'ghost-action-btn';
-        stubBtn.textContent = 'Add stub';
-        stubBtn.title = 'Create a metadata-only record in Seshat (attach file later)';
-        stubBtn.addEventListener('click', () => void createStub(hit, stubBtn));
-        actions.append(stubBtn);
-      }
-
-      card.append(actions);
-      list.append(card);
     }
 
-    resultsEl.append(list);
+    if (hit.hasManifest) {
+      const manifestBtn = document.createElement('button');
+      manifestBtn.type = 'button';
+      manifestBtn.className = 'ghost-action-btn';
+      manifestBtn.textContent = compact ? '.torrent' : 'Download .torrent';
+      manifestBtn.title = 'Downloads only the .torrent metadata file to your computer';
+      manifestBtn.addEventListener('click', () => void downloadManifest(hit, manifestBtn));
+      actions.append(manifestBtn);
+    }
+
+    const externalUrl = hit.url || (hit.doi ? `https://doi.org/${encodeURIComponent(hit.doi)}` : '');
+    if (externalUrl) {
+      const openLink = document.createElement('a');
+      openLink.className = 'ghost-action-btn';
+      openLink.href = externalUrl;
+      openLink.target = '_blank';
+      openLink.rel = 'noopener noreferrer';
+      openLink.textContent = hit.url ? (compact ? 'Open' : 'Open source') : 'DOI';
+      actions.append(openLink);
+    }
+
+    if (hit.md5 && !compact) {
+      const copyMd5 = document.createElement('button');
+      copyMd5.type = 'button';
+      copyMd5.className = 'ghost-action-btn';
+      copyMd5.textContent = 'Copy MD5';
+      copyMd5.addEventListener('click', async () => {
+        const ok = await copyText(hit.md5);
+        copyMd5.textContent = ok ? 'Copied!' : 'Copy failed';
+        window.setTimeout(() => { copyMd5.textContent = 'Copy MD5'; }, 1200);
+      });
+      actions.append(copyMd5);
+    }
+
+    if (!localMatch) {
+      const stubBtn = document.createElement('button');
+      stubBtn.type = 'button';
+      stubBtn.className = 'ghost-action-btn';
+      stubBtn.textContent = compact ? '+ Stub' : 'Add stub';
+      stubBtn.title = 'Create a metadata-only record in Seshat (attach file later)';
+      stubBtn.addEventListener('click', () => void createStub(hit, stubBtn));
+      actions.append(stubBtn);
+    }
+
+    return actions;
   };
+
+  const attachCoverLoader = (coverFrame: HTMLElement, hit: GhostSearchHit) => {
+    const loadCover = async () => {
+      const url = await resolveCoverUrl(hit);
+      if (!url || !coverFrame.isConnected) return;
+      const img = document.createElement('img');
+      img.className = 'ghost-cover-img';
+      img.alt = hit.title;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.addEventListener('load', () => {
+        if (img.naturalWidth < 12 || img.naturalHeight < 12) {
+          img.remove();
+          return;
+        }
+        img.classList.add('is-loaded');
+        coverFrame.classList.add('has-cover');
+      });
+      img.addEventListener('error', () => img.remove());
+      img.src = url;
+      coverFrame.append(img);
+    };
+
+    if (coverObserver) {
+      (coverFrame as any).__loadCover = loadCover;
+      coverObserver.observe(coverFrame);
+    } else {
+      void loadCover();
+    }
+  };
+
+  const renderGalleryCard = (hit: GhostSearchHit): HTMLElement => {
+    const card = document.createElement('article');
+    card.className = 'ghost-gallery-card';
+
+    const localMatch = findLocalMatch(hit);
+    const palette = paletteForTitle(hit.title);
+
+    const coverFrame = document.createElement('div');
+    coverFrame.className = 'ghost-cover-frame';
+    coverFrame.style.setProperty('--cover-bg', palette.bg);
+    coverFrame.style.setProperty('--cover-fg', palette.fg);
+    coverFrame.style.setProperty('--cover-accent', palette.accent);
+
+    const jacket = document.createElement('div');
+    jacket.className = 'ghost-cover-jacket';
+    const jacketTitle = document.createElement('span');
+    jacketTitle.className = 'ghost-cover-jacket-title';
+    jacketTitle.textContent = hit.title;
+    const jacketAuthor = document.createElement('span');
+    jacketAuthor.className = 'ghost-cover-jacket-author';
+    jacketAuthor.textContent = hit.author || hit.year || 'Unknown author';
+    jacket.append(jacketTitle, jacketAuthor);
+    coverFrame.append(jacket);
+
+    if (hit.format) {
+      const fmtBadge = document.createElement('span');
+      fmtBadge.className = 'ghost-cover-badge';
+      fmtBadge.textContent = hit.format.toUpperCase();
+      coverFrame.append(fmtBadge);
+    }
+
+    if (localMatch) {
+      const inCat = document.createElement('button');
+      inCat.type = 'button';
+      inCat.className = 'ghost-cover-local';
+      inCat.textContent = 'In catalog';
+      inCat.title = `Open "${localMatch.title}" (@${localMatch.citeKey}) in Seshat`;
+      inCat.addEventListener('click', () => onOpenReference?.(localMatch.id));
+      coverFrame.append(inCat);
+    }
+
+    attachCoverLoader(coverFrame, hit);
+
+    const body = document.createElement('div');
+    body.className = 'ghost-gallery-body';
+
+    const titleEl = document.createElement('h3');
+    titleEl.className = 'ghost-gallery-title';
+    titleEl.textContent = hit.title;
+    titleEl.title = hit.title;
+
+    const metaEl = document.createElement('div');
+    metaEl.className = 'ghost-gallery-meta';
+    metaEl.textContent = [hit.author, hit.year, hit.lang ? hit.lang.toUpperCase() : '', formatBytes(hit.filesize)].filter(Boolean).join(' · ');
+    metaEl.title = metaEl.textContent;
+
+    body.append(titleEl, metaEl, buildActionButtons(hit, localMatch, true));
+    card.append(coverFrame, body);
+    return card;
+  };
+
+  const renderListCard = (hit: GhostSearchHit): HTMLElement => {
+    const card = document.createElement('article');
+    card.className = 'ghost-hit';
+
+    const top = document.createElement('div');
+    top.className = 'ghost-hit-head';
+
+    const heading = document.createElement('h3');
+    heading.className = 'ghost-hit-title';
+    heading.textContent = hit.title;
+
+    const pills = document.createElement('div');
+    pills.className = 'ghost-hit-pills';
+
+    if (hit.format) {
+      const fmt = document.createElement('span');
+      fmt.className = 'ghost-pill ghost-pill-format';
+      fmt.textContent = hit.format.toUpperCase();
+      pills.append(fmt);
+    }
+    if (hit.catalog) {
+      const cat = document.createElement('span');
+      cat.className = 'ghost-pill';
+      cat.textContent = hit.catalog;
+      pills.append(cat);
+    }
+
+    const localMatch = findLocalMatch(hit);
+    if (localMatch) {
+      const inCat = document.createElement('button');
+      inCat.type = 'button';
+      inCat.className = 'ghost-pill ghost-pill-local';
+      inCat.textContent = `In catalog · @${localMatch.citeKey}`;
+      inCat.title = `Open "${localMatch.title}" in Seshat`;
+      inCat.addEventListener('click', () => onOpenReference?.(localMatch.id));
+      pills.append(inCat);
+    }
+
+    top.append(heading, pills);
+    card.append(top);
+
+    const meta = document.createElement('div');
+    meta.className = 'ghost-hit-meta';
+    const metaParts = [
+      hit.author,
+      hit.year,
+      hit.lang ? hit.lang.toUpperCase() : '',
+      formatBytes(hit.filesize),
+      hit.doi ? `DOI ${hit.doi}` : '',
+      hit.md5 ? `MD5 ${hit.md5.slice(0, 10)}…` : '',
+    ].filter(Boolean);
+    meta.textContent = metaParts.join(' · ');
+    card.append(meta);
+
+    if (hit.torrentName) {
+      const releaseLine = document.createElement('div');
+      releaseLine.className = 'ghost-hit-release';
+      releaseLine.textContent = `Release: ${hit.torrentName}`;
+      card.append(releaseLine);
+    }
+
+    card.append(buildActionButtons(hit, localMatch, false));
+    return card;
+  };
+
+  const renderResults = (data: GhostSearchResponse) => {
+    lastResponse = data;
+    coverObserver?.disconnect();
+    resultsEl.replaceChildren();
+    if (!data.hits.length) {
+      renderEmpty('No matching records in the local Swarmholler index.');
+      return;
+    }
+
+    if (viewMode === 'gallery') {
+      if (typeof IntersectionObserver !== 'undefined') {
+        coverObserver = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (!entry.isIntersecting) continue;
+              const target = entry.target as HTMLElement & { __loadCover?: () => void };
+              coverObserver?.unobserve(target);
+              target.__loadCover?.();
+            }
+          },
+          { root: resultsEl, rootMargin: '140px' },
+        );
+      }
+      const grid = document.createElement('div');
+      grid.className = 'ghost-pod-gallery';
+      for (const hit of data.hits) grid.append(renderGalleryCard(hit));
+      resultsEl.append(grid);
+    } else {
+      const list = document.createElement('div');
+      list.className = 'ghost-pod-list';
+      for (const hit of data.hits) list.append(renderListCard(hit));
+      resultsEl.append(list);
+    }
+  };
+
+  const setViewMode = (mode: ViewMode) => {
+    if (viewMode === mode) return;
+    viewMode = mode;
+    window.localStorage.setItem(VIEW_STORAGE_KEY, mode);
+    syncViewButtons();
+    if (lastResponse) renderResults(lastResponse);
+  };
+
+  galleryBtn.addEventListener('click', () => setViewMode('gallery'));
+  listBtn.addEventListener('click', () => setViewMode('list'));
 
   const runSearch = async (offset = 0) => {
     const q = queryInput.value.trim();
