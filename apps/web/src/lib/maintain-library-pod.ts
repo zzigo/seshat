@@ -155,36 +155,53 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
 
     controls.append(scopeRow, filterInput);
 
-    // Bulk action bar
     const bulkBar = document.createElement('div');
     bulkBar.className = 'maintain-bulk-bar';
-    const picked = [...selectedTags.values()];
     const countLabel = document.createElement('span');
-    countLabel.textContent = `${picked.length} selected`;
-
-    const allInZotero = picked.length > 0 && picked.every((t) => t.layer === 'zotero');
-    const singleLayer = picked.length > 0 && new Set(picked.map((t) => t.layer)).size === 1 ? picked[0].layer : null;
 
     const migrateBtn = document.createElement('button');
     migrateBtn.type = 'button';
     migrateBtn.className = 'maintain-btn is-accent';
     migrateBtn.textContent = 'Move to Seshat Topics';
-    migrateBtn.disabled = !allInZotero;
     migrateBtn.title = 'Removes from Zotero tags and keeps as Seshat-only thematic topics';
+
+    const renameBtn = document.createElement('button');
+    renameBtn.type = 'button';
+    renameBtn.className = 'maintain-btn';
+    renameBtn.textContent = 'Rename…';
+
+    const mergeBtn = document.createElement('button');
+    mergeBtn.type = 'button';
+    mergeBtn.className = 'maintain-btn';
+    mergeBtn.textContent = 'Merge into…';
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'maintain-btn is-danger';
+    deleteBtn.textContent = 'Delete';
+
+    const syncTagBulkBar = () => {
+      const picked = [...selectedTags.values()];
+      const allInZotero = picked.length > 0 && picked.every((t) => t.layer === 'zotero');
+      const singleLayer = picked.length > 0 && new Set(picked.map((t) => t.layer)).size === 1 ? picked[0].layer : null;
+      countLabel.textContent = `${picked.length} selected`;
+      migrateBtn.disabled = !allInZotero;
+      renameBtn.disabled = picked.length !== 1;
+      mergeBtn.disabled = picked.length < 2 || !singleLayer;
+      deleteBtn.disabled = !picked.length || !singleLayer;
+    };
+
     migrateBtn.addEventListener('click', () => {
+      const picked = [...selectedTags.values()];
+      if (!picked.length) return;
       void runTagMutation(
         { action: 'migrate-to-seshat', tags: picked.map((t) => t.tag) },
         `Moved ${picked.length} tag${picked.length === 1 ? '' : 's'} to Seshat Topics`,
       );
     });
 
-    const renameBtn = document.createElement('button');
-    renameBtn.type = 'button';
-    renameBtn.className = 'maintain-btn';
-    renameBtn.textContent = 'Rename…';
-    renameBtn.disabled = picked.length !== 1;
     renameBtn.addEventListener('click', () => {
-      const target = picked[0];
+      const target = [...selectedTags.values()][0];
       if (!target) return;
       const next = window.prompt(`Rename "${target.tag}" (${target.layer}) to:`, target.tag)?.trim();
       if (!next || next === target.tag) return;
@@ -194,12 +211,9 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
       );
     });
 
-    const mergeBtn = document.createElement('button');
-    mergeBtn.type = 'button';
-    mergeBtn.className = 'maintain-btn';
-    mergeBtn.textContent = 'Merge into…';
-    mergeBtn.disabled = picked.length < 2 || !singleLayer;
     mergeBtn.addEventListener('click', () => {
+      const picked = [...selectedTags.values()];
+      const singleLayer = picked.length > 0 && new Set(picked.map((t) => t.layer)).size === 1 ? picked[0].layer : null;
       if (!singleLayer || picked.length < 2) return;
       const into = window.prompt(`Merge ${picked.length} tags into:`, picked[0].tag)?.trim();
       if (!into) return;
@@ -209,12 +223,9 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
       );
     });
 
-    const deleteBtn = document.createElement('button');
-    deleteBtn.type = 'button';
-    deleteBtn.className = 'maintain-btn is-danger';
-    deleteBtn.textContent = 'Delete';
-    deleteBtn.disabled = !picked.length || !singleLayer;
     deleteBtn.addEventListener('click', () => {
+      const picked = [...selectedTags.values()];
+      const singleLayer = picked.length > 0 && new Set(picked.map((t) => t.layer)).size === 1 ? picked[0].layer : null;
       if (!singleLayer || !picked.length) return;
       if (!window.confirm(`Delete ${picked.length} tag${picked.length === 1 ? '' : 's'} from all references in ${singleLayer}?`)) return;
       void runTagMutation(
@@ -223,6 +234,7 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
       );
     });
 
+    syncTagBulkBar();
     bulkBar.append(countLabel, migrateBtn, renameBtn, mergeBtn, deleteBtn);
 
     let listSource: TagStat[] = [];
@@ -252,7 +264,7 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
         cb.addEventListener('change', () => {
           if (cb.checked) selectedTags.set(key, stat);
           else selectedTags.delete(key);
-          renderCurrentTab();
+          syncTagBulkBar();
         });
 
         const chip = document.createElement('span');
@@ -293,23 +305,30 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
     const bulkBar = document.createElement('div');
     bulkBar.className = 'maintain-bulk-bar';
     const countLabel = document.createElement('span');
-    countLabel.textContent = `${selectedFloating.size} / ${visible.length} selected`;
 
     const selectAllBtn = document.createElement('button');
     selectAllBtn.type = 'button';
     selectAllBtn.className = 'maintain-btn';
-    selectAllBtn.textContent = selectedFloating.size === visible.length && visible.length ? 'Clear selection' : 'Select all';
-    selectAllBtn.addEventListener('click', () => {
-      if (selectedFloating.size === visible.length) selectedFloating.clear();
-      else visible.forEach((item) => selectedFloating.add(item.id));
-      renderCurrentTab();
-    });
 
     const deleteBtn = document.createElement('button');
     deleteBtn.type = 'button';
     deleteBtn.className = 'maintain-btn is-danger';
-    deleteBtn.textContent = `Delete selected (${selectedFloating.size})`;
-    deleteBtn.disabled = selectedFloating.size === 0;
+
+    const syncFloatingBulkBar = () => {
+      countLabel.textContent = `${selectedFloating.size} / ${visible.length} selected`;
+      selectAllBtn.textContent = selectedFloating.size === visible.length && visible.length ? 'Clear selection' : 'Select all';
+      deleteBtn.textContent = `Delete selected (${selectedFloating.size})`;
+      deleteBtn.disabled = selectedFloating.size === 0;
+    };
+
+    selectAllBtn.addEventListener('click', () => {
+      const checkAll = selectedFloating.size !== visible.length;
+      if (!checkAll) selectedFloating.clear();
+      else visible.forEach((item) => selectedFloating.add(item.id));
+      listEl.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((box) => { box.checked = checkAll; });
+      syncFloatingBulkBar();
+    });
+
     deleteBtn.addEventListener('click', async () => {
       const ids = [...selectedFloating];
       if (!ids.length) return;
@@ -332,6 +351,7 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
       }
     });
 
+    syncFloatingBulkBar();
     bulkBar.append(countLabel, selectAllBtn, deleteBtn);
 
     const listEl = document.createElement('div');
@@ -352,7 +372,7 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
         cb.addEventListener('change', () => {
           if (cb.checked) selectedFloating.add(item.id);
           else selectedFloating.delete(item.id);
-          renderCurrentTab();
+          syncFloatingBulkBar();
         });
 
         const info = document.createElement('div');

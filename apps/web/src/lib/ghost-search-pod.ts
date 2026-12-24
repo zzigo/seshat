@@ -321,55 +321,46 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
     const actions = document.createElement('div');
     actions.className = 'ghost-hit-actions';
 
-    if (hit.magnetUri) {
-      const openMagnet = document.createElement('a');
-      openMagnet.className = 'ghost-action-btn is-primary';
-      openMagnet.href = hit.magnetUri;
-      openMagnet.textContent = compact ? 'Magnet' : 'Open magnet (local)';
-      openMagnet.title = 'Opens in your local BitTorrent client and copies the magnet link';
-      openMagnet.addEventListener('click', () => {
-        void copyText(hit.magnetUri!).then((ok) => {
-          if (ok) setStatus('Magnet link copied to clipboard (and sent to local client).');
-        });
-      });
-      actions.append(openMagnet);
-
-      const copyMagnet = document.createElement('button');
-      copyMagnet.type = 'button';
-      copyMagnet.className = 'ghost-action-btn';
-      copyMagnet.textContent = compact ? 'Copy' : 'Copy magnet';
-      copyMagnet.title = 'Copy magnet:? URI to clipboard';
-      copyMagnet.addEventListener('click', async () => {
-        const ok = await copyText(hit.magnetUri!);
-        copyMagnet.textContent = ok ? 'Copied!' : 'Failed';
-        if (ok) setStatus('Magnet link copied to clipboard.');
-        window.setTimeout(() => { copyMagnet.textContent = compact ? 'Copy' : 'Copy magnet'; }, 1400);
-      });
-      actions.append(copyMagnet);
-    }
-
-    if (hit.hasManifest) {
-      const manifestBtn = document.createElement('button');
-      manifestBtn.type = 'button';
-      manifestBtn.className = 'ghost-action-btn';
-      manifestBtn.textContent = compact ? '.torrent' : 'Download .torrent';
-      manifestBtn.title = 'Downloads only the .torrent metadata file (from Wayback cache) to your computer';
-      manifestBtn.addEventListener('click', () => void downloadManifest(hit, manifestBtn));
-      actions.append(manifestBtn);
+    // Primary single-file download: Anna's Archive page by exact MD5 (avoids downloading 40+ GB full torrent packs!)
+    if (hit.md5) {
+      const getBook = document.createElement('a');
+      getBook.className = 'ghost-action-btn is-primary';
+      getBook.href = `https://annas-archive.li/md5/${encodeURIComponent(hit.md5)}`;
+      getBook.target = '_blank';
+      getBook.rel = 'noopener noreferrer';
+      getBook.textContent = compact ? 'Get book' : 'Get single file (Anna’s)';
+      getBook.title = `Opens single-file download page for MD5 ${hit.md5}`;
+      actions.append(getBook);
     }
 
     const externalUrl = hit.url || (hit.doi ? `https://doi.org/${encodeURIComponent(hit.doi)}` : '');
     if (externalUrl) {
       const openLink = document.createElement('a');
-      openLink.className = 'ghost-action-btn';
+      openLink.className = `ghost-action-btn${!hit.md5 ? ' is-primary' : ''}`;
       openLink.href = externalUrl;
       openLink.target = '_blank';
       openLink.rel = 'noopener noreferrer';
-      openLink.textContent = hit.url ? (compact ? 'Open' : 'Open source') : 'DOI';
+      openLink.textContent = hit.catalog === 'gutenberg' ? 'Gutenberg' : (hit.url ? (compact ? 'Open' : 'Open source') : 'DOI');
       actions.append(openLink);
     }
 
-    if (hit.md5 && (!hit.magnetUri || !compact)) {
+    if (hit.magnetUri) {
+      const packWarning = `⚠️ Full multi-file torrent pack (${hit.torrentName || '40+ GB'}). In your BitTorrent client, uncheck all files and select ONLY file ID ${hit.downloadId || hit.sourceId} (MD5 ${hit.md5}).`;
+      const copyMagnet = document.createElement('button');
+      copyMagnet.type = 'button';
+      copyMagnet.className = 'ghost-action-btn';
+      copyMagnet.textContent = compact ? 'Pack magnet' : 'Copy pack magnet (40+ GB)';
+      copyMagnet.title = packWarning;
+      copyMagnet.addEventListener('click', async () => {
+        const ok = await copyText(hit.magnetUri!);
+        copyMagnet.textContent = ok ? 'Copied!' : 'Failed';
+        if (ok) setStatus(`Pack magnet copied — select ONLY file ${hit.downloadId || hit.sourceId} (${hit.md5.slice(0, 10)}…) in your client!`);
+        window.setTimeout(() => { copyMagnet.textContent = compact ? 'Pack magnet' : 'Copy pack magnet (40+ GB)'; }, 1600);
+      });
+      actions.append(copyMagnet);
+    }
+
+    if (hit.md5) {
       const copyMd5 = document.createElement('button');
       copyMd5.type = 'button';
       copyMd5.className = 'ghost-action-btn';

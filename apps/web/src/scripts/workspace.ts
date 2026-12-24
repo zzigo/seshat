@@ -866,21 +866,12 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       ? `magnet:?xt=urn:btih:${ghostBtih.toLowerCase()}&dn=${encodeURIComponent(ghostMeta?.torrentName || singleGhostRef?.title || '')}`
       : null;
     const ghostMenuItems: ContextMenuItem[] = ghostMeta ? [
-      ...(ghostMagnet ? [
-        { label: 'Open magnet (local client)', action: () => { void navigator.clipboard?.writeText(ghostMagnet).catch(() => undefined); window.location.href = ghostMagnet; setSaveState('Magnet copied and sent to local client'); } },
-        { label: 'Copy magnet link', action: async () => { await navigator.clipboard?.writeText(ghostMagnet); setSaveState('Magnet link copied'); } },
+      ...(ghostMeta.md5 ? [
+        { label: 'Get single file (Anna’s Archive)', action: () => { window.open(`https://annas-archive.li/md5/${encodeURIComponent(ghostMeta.md5!)}`, '_blank', 'noopener,noreferrer'); } },
+        { label: 'Copy MD5 hash', action: async () => { await navigator.clipboard?.writeText(ghostMeta.md5!); setSaveState(`Copied MD5 ${ghostMeta.md5}`); } },
       ] : []),
-      ...(ghostMeta.md5 && (ghostMeta.downloadId || ghostMeta.sourceId) ? [
-        { label: 'Download .torrent manifest', action: async () => {
-          setSaveState('Fetching .torrent manifest…', 'saving');
-          const res = await fetch('/api/ghost-search/manifest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ md5: ghostMeta.md5, id: ghostMeta.downloadId || ghostMeta.sourceId }) });
-          if (!res.ok) { const err = await res.json().catch(() => ({})) as { error?: string }; setSaveState(err.error || 'Manifest unavailable', 'error'); return; }
-          const blob = await res.blob();
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a'); a.href = url; a.download = `${ghostMeta.md5}.torrent`; document.body.append(a); a.click(); a.remove();
-          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-          setSaveState('Saved .torrent manifest');
-        } },
+      ...(ghostMagnet ? [
+        { label: 'Copy pack magnet (40+ GB — select single file)', action: async () => { await navigator.clipboard?.writeText(ghostMagnet); setSaveState(`Pack magnet copied — select file ID ${ghostMeta.downloadId || ghostMeta.sourceId}`); } },
       ] : []),
     ] : [];
     const removableIds = requestedCollectionId && !isInboxLibraryId(requestedCollectionId) && collection?.access !== 'viewer'
