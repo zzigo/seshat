@@ -2905,8 +2905,53 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
           },
           onOpenReference: (referenceId) => controller.openDocument(referenceId),
           onStubCreated: (ref) => {
+            if (ref?.id && !references.has(ref.id)) {
+              const newRow: ReferenceRow = {
+                id: String(ref.id),
+                citeKey: String(ref.citeKey || ''),
+                type: String(ref.type || 'book'),
+                title: String(ref.title || 'Untitled'),
+                contributors: Array.isArray(ref.contributors) ? ref.contributors : [],
+                contributorsDisplay: contributorSummary((ref.contributors || []) as any),
+                year: (ref.issued as any)?.year || '',
+                isbn: ((ref.identifiers?.isbn as string[] | undefined) || []).join('; '),
+                language: String(ref.language || ''),
+                tags: Array.isArray(ref.tags) ? ref.tags.join(', ') : '',
+                tagList: Array.isArray(ref.tags) ? ref.tags : [],
+                seshatTags: [],
+                ghostSearch: (ref.source as any)?.ghostSearch || null,
+                keywords: [],
+                abstract: String(ref.abstract || ''),
+                publisher: String(ref.publisher || ''),
+                publisherPlace: String(ref.publisherPlace || ''),
+                url: String(ref.url || ''),
+                bibliographicFields: {},
+                format: '',
+                fileType: '—',
+                filename: String(ref.title || 'Untitled'),
+                dateAdded: String(ref.createdAt || new Date().toISOString()),
+                lastReadAt: '',
+                sourceProvider: String((ref.source as any)?.provider || 'swarmholler'),
+                zoteroMapped: false,
+                sizeBytes: 0,
+                libraryIds: Array.isArray(ref.libraryIds) ? ref.libraryIds : (activeLibrary ? [activeLibrary] : []),
+                status: 'missing file',
+                hasOriginal: false,
+                hasStructure: false,
+                hasText: false,
+                hasOpenAlex: false,
+                hasAnnotations: false,
+                hasKokoroNarration: false,
+                hasChirpNarration: false,
+                needsOcr: false,
+                access: 'owner',
+              };
+              payload.references.unshift(newRow);
+              references.set(newRow.id, newRow);
+              refreshTable();
+              renderTree(search.value);
+            }
             setSaveState(`Added stub: ${ref.title || 'reference'}`);
-            window.setTimeout(() => window.location.reload(), 650);
           },
           addMobileCloseButton: (header) => addMobileCloseButton(header, panelId),
         });

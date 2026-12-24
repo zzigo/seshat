@@ -169,12 +169,15 @@ export const normalizeSwarmhollerHit = (raw: Record<string, unknown>): GhostSear
   const format = cleanString(raw.format).toLowerCase();
   const md5 = cleanString(raw.md5).toLowerCase();
   const sourceId = cleanString(raw.source_id ?? raw.sourceId ?? raw.record_id);
+  const numericSourceId = Number(sourceId);
+  const isGutenberg = Number.isInteger(numericSourceId) && numericSourceId < 0;
   const downloadId = cleanString(raw.download_id ?? raw.downloadId) || sourceId;
   const doi = cleanString(raw.doi);
-  const url = cleanString(raw.url);
+  const rawUrl = cleanString(raw.url);
+  const url = rawUrl || (isGutenberg ? `https://www.gutenberg.org/ebooks/${Math.abs(numericSourceId)}` : '');
   const btih = cleanString(raw.btih).toLowerCase();
   const torrentName = cleanString(raw.name ?? raw.torrentName);
-  const catalog = cleanString(raw.catalog ?? raw.family);
+  const catalog = cleanString(raw.catalog ?? raw.family) || (isGutenberg ? 'gutenberg' : '');
   const contentType = cleanString(raw.content_type ?? raw.contentType);
   const filesize = Number.isFinite(Number(raw.filesize)) ? Math.max(0, Number(raw.filesize)) : 0;
   const magnetUri = buildMagnetUri(btih, torrentName || title);
@@ -289,7 +292,7 @@ export const fetchSwarmhollerStatus = async (baseUrl = normalizeSwarmhollerUrl()
 };
 
 export const searchSwarmholler = async (
-  params: { q?: string; title?: string; author?: string; catalog?: string; offset?: number },
+  params: { q?: string; title?: string; author?: string; catalog?: string; offset?: number; magnetsOnly?: boolean },
   baseUrl = normalizeSwarmhollerUrl(),
 ): Promise<GhostSearchResponse> => {
   const q = cleanString(params.q).slice(0, 300);
@@ -297,37 +300,73 @@ export const searchSwarmholler = async (
   const author = cleanString(params.author).slice(0, 200);
   const catalog = cleanString(params.catalog) || 'all';
   const offset = Math.max(0, Math.min(100_000, Math.floor(Number(params.offset || 0))));
+  const magnetsOnly = params.magnetsOnly === true;
 
   if (!q && !title && !author) {
     return { hits: [], hasMore: false, offset, catalog };
   }
 
-  const query = new URLSearchParams();
-  query.set('catalog', catalog === 'archive' ? 'all' : catalog);
-  if (q) query.set('q', q);
-  if (title) query.set('title', title);
-  if (author) query.set('author', author);
-  if (offset > 0) query.set('offset', String(offset));
+  const fetchBatch = async (batchOffset: number): Promise<{ hits: GhostSearchHit[]; hasMore: boolean }> => {
+    const query = new URLSearchParams();
+    query.set('catalog', catalog === 'archive' ? 'all' : catalog);
+    if (q) query.set('q', q);
+    if (title) query.set('title', title);
+    if (author) query.set('author', author);
+    if (batchOffset > 0) query.set('offset', String(batchOffset));
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12_000);
-  try {
-    const response = await fetch(`${baseUrl}/search?${query.toString()}`, {
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      throw new Error(text.trim() || `Swarmholler search failed (${response.status})`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const response = await fetch(`${baseUrl}/search?${query.toString()}`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(text.trim() || `Swarmholler search failed (${response.status})`);
+      }
+      const rows = await response.json();
+      if (!Array.isArray(rows)) throw new Error('Unexpected Swarmholler response');
+      const hasMore = rows.length > PAGE_SIZE;
+      const hits = rows.slice(0, PAGE_SIZE).map((row) => normalizeSwarmhollerHit(row as Record<string, unknown>));
+      return { hits, hasMore };
+    } finally {
+      clearTimeout(timer);
     }
-    const rows = await response.json();
-    if (!Array.isArray(rows)) throw new Error('Unexpected Swarmholler response');
-    const hasMore = rows.length > PAGE_SIZE;
-    const hits = rows.slice(0, PAGE_SIZE).map((row) => normalizeSwarmhollerHit(row as Record<string, unknown>));
-    return { hits, hasMore, offset, catalog };
-  } finally {
-    clearTimeout(timer);
+  };
+
+  // Scan up to 5 pages when needed so magnet-backed Z-Library editions surface above unmapped rows.
+  const collected: GhostSearchHit[] = [];
+  let scanOffset = offset;
+  let hasMore = false;
+  const maxBatches = magnetsOnly ? 8 : 4;
+
+  for (let batch = 0; batch < maxBatches; batch += 1) {
+    const page = await fetchBatch(scanOffset);
+    hasMore = page.hasMore;
+    collected.push(...page.hits);
+    scanOffset += PAGE_SIZE;
+
+    const magnetCount = collected.filter((h) => Boolean(h.magnetUri)).length;
+    if (!hasMore) break;
+    if (magnetsOnly && magnetCount >= PAGE_SIZE) break;
+    if (!magnetsOnly && magnetCount >= 12) break;
   }
+
+  const filtered = magnetsOnly
+    ? collected.filter((h) => Boolean(h.magnetUri || h.url))
+    : collected;
+
+  // Rank downloadable hits first: Magnet (2) > Direct HTTPS/Gutenberg (1) > Metadata-only (0)
+  const rank = (hit: GhostSearchHit) => (hit.magnetUri ? 2 : hit.url ? 1 : 0);
+  filtered.sort((a, b) => rank(b) - rank(a));
+
+  return {
+    hits: filtered.slice(0, PAGE_SIZE),
+    hasMore: hasMore || filtered.length > PAGE_SIZE,
+    offset,
+    catalog,
+  };
 };
 
 export const fetchSwarmhollerManifest = async (

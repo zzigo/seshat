@@ -17,9 +17,10 @@ export const GET: APIRoute = async ({ url, locals }) => {
   const author = url.searchParams.get('author') || '';
   const catalog = url.searchParams.get('catalog') || 'all';
   const offset = Number(url.searchParams.get('offset') || 0);
+  const magnetsOnly = url.searchParams.get('magnetsOnly') === '1';
 
   try {
-    const result = await searchSwarmholler({ q, title, author, catalog, offset });
+    const result = await searchSwarmholler({ q, title, author, catalog, offset, magnetsOnly });
     return Response.json(result, {
       headers: { 'cache-control': 'private, no-store' },
     });

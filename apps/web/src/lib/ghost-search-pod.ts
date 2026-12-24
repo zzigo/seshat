@@ -134,7 +134,19 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
   authorInput.placeholder = 'Author filter (optional)';
   authorInput.autocomplete = 'off';
 
-  filtersRow.append(titleInput, authorInput);
+  const magnetsOnlyLabel = document.createElement('label');
+  magnetsOnlyLabel.style.display = 'inline-flex';
+  magnetsOnlyLabel.style.alignItems = 'center';
+  magnetsOnlyLabel.style.gap = '5px';
+  magnetsOnlyLabel.style.fontSize = '11px';
+  magnetsOnlyLabel.style.color = 'var(--muted)';
+  magnetsOnlyLabel.style.cursor = 'pointer';
+  const magnetsOnlyInput = document.createElement('input');
+  magnetsOnlyInput.type = 'checkbox';
+  magnetsOnlyInput.checked = true;
+  magnetsOnlyLabel.append(magnetsOnlyInput, document.createTextNode('Only with Magnet / Link'));
+
+  filtersRow.append(titleInput, authorInput, magnetsOnlyLabel);
   form.append(primaryRow, filtersRow);
   header.append(form);
 
@@ -605,6 +617,7 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
     nextBtn.disabled = true;
 
     const params = new URLSearchParams({ catalog, offset: String(currentOffset) });
+    if (magnetsOnlyInput.checked) params.set('magnetsOnly', '1');
     if (q) params.set('q', q);
     if (title) params.set('title', title);
     if (author) params.set('author', author);
