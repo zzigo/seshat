@@ -3316,12 +3316,39 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       return toolRenderer('analysis', undefined, options.id);
     },
   });
+  const TOOL_DRAG_MIME = 'application/x-seshat-open-tool';
   const openDragIds = (event:DragEvent):string[] => { try { const value=JSON.parse(event.dataTransfer?.getData('application/x-seshat-open-references') || '[]'); return Array.isArray(value) ? value.filter((id) => typeof id === 'string' && references.has(id)) : []; } catch { return []; } };
-  api.onUnhandledDragOverEvent((event) => { if (event.nativeEvent.dataTransfer?.types.includes('application/x-seshat-open-references')) event.accept(); });
+  api.onUnhandledDragOverEvent((event) => {
+    const types = event.nativeEvent.dataTransfer?.types;
+    if (types?.includes('application/x-seshat-open-references') || types?.includes(TOOL_DRAG_MIME)) event.accept();
+  });
   api.onDidDrop((event) => {
+    const direction=({top:'above',bottom:'below',left:'left',right:'right',center:'within'} as const)[event.position];
+    const referencePanel=event.panel || event.group?.activePanel || api.activePanel;
+    const draggedTool = event.nativeEvent.dataTransfer?.getData(TOOL_DRAG_MIME) as ToolKind | '';
+    if (draggedTool) {
+      event.nativeEvent.preventDefault();
+      if (draggedTool === 'ghost' && !payload.ghostSearchEnabled) return;
+      const toolTitles: Record<string, string> = { agent: 'AI agent', graph: 'Knowledge Graph', search: 'Corpus Search', ghost: 'Ghost Libraries' };
+      const title = toolTitles[draggedTool] || draggedTool;
+      const panelId = draggedTool === 'graph' ? 'tool-knowledge-graph' : draggedTool === 'ghost' ? 'tool-ghost-global' : `tool-${draggedTool}-drop-${Date.now()}`;
+      const existing = api.getPanel(panelId);
+      if (existing) {
+        existing.api.moveTo({ group: event.group, position: event.position });
+        existing.api.setActive();
+        return;
+      }
+      api.addPanel({
+        id: panelId,
+        component: `tool:${draggedTool}:`,
+        title,
+        position: referencePanel ? { referencePanel, direction } : undefined,
+      });
+      return;
+    }
     const ids=openDragIds(event.nativeEvent); if (!ids.length) return; event.nativeEvent.preventDefault();
-    const direction=({top:'above',bottom:'below',left:'left',right:'right',center:'within'} as const)[event.position]; let referencePanel=event.panel || event.group?.activePanel || api.activePanel;
-    ids.forEach((id,index) => { const reference=references.get(id); if (!reference) return; const panel=api.addPanel({ id:`document-drop-${id}-${Date.now()}-${index}`,component:`document:${id}`,title:plainInlineTitle(reference.title),position:referencePanel ? {referencePanel,direction:index === 0 ? direction : 'within'} : undefined }); referencePanel=panel; });
+    let targetPanel = referencePanel;
+    ids.forEach((id,index) => { const reference=references.get(id); if (!reference) return; const panel=api.addPanel({ id:`document-drop-${id}-${Date.now()}-${index}`,component:`document:${id}`,title:plainInlineTitle(reference.title),position:targetPanel ? {referencePanel:targetPanel,direction:index === 0 ? direction : 'within'} : undefined }); targetPanel=panel; });
     activeReference=ids[0]; renderProperties(activeReference); setSaveState(`${ids.length} item${ids.length === 1 ? '' : 's'} opened in pods`);
   });
 
@@ -4716,10 +4743,19 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     if (!response.ok) { setSaveState(result.error || 'Could not create library', 'error'); return; }
     payload.libraries.push(result.library); renderTree(search.value); setSaveState('library created');
   });
-  root.querySelectorAll<HTMLButtonElement>('[data-open-tool]').forEach((button) => button.addEventListener('click', () => {
-    const kind = button.dataset.openTool as ToolKind;
-    controller.openTool(kind, kind === 'graph' ? null : undefined);
-  }));
+  root.querySelectorAll<HTMLButtonElement>('[data-open-tool]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const kind = button.dataset.openTool as ToolKind;
+      controller.openTool(kind, kind === 'graph' ? null : undefined);
+    });
+    button.addEventListener('dragstart', (event) => {
+      const kind = button.dataset.openTool || '';
+      if (!kind || !event.dataTransfer) return;
+      event.dataTransfer.setData(TOOL_DRAG_MIME, kind);
+      event.dataTransfer.setData('text/plain', button.getAttribute('aria-label') || kind);
+      event.dataTransfer.effectAllowed = 'copyMove';
+    });
+  });
   mountCommandPalette({
     getItems: (): CommandPaletteItem[] => {
       const commands: CommandPaletteItem[] = [
