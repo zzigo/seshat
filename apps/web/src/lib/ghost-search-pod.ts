@@ -314,21 +314,26 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
       openMagnet.className = 'ghost-action-btn is-primary';
       openMagnet.href = hit.magnetUri;
       openMagnet.textContent = compact ? 'Magnet' : 'Open magnet (local)';
-      openMagnet.title = 'Opens in your local BitTorrent client';
+      openMagnet.title = 'Opens in your local BitTorrent client and copies the magnet link';
+      openMagnet.addEventListener('click', () => {
+        void copyText(hit.magnetUri!).then((ok) => {
+          if (ok) setStatus('Magnet link copied to clipboard (and sent to local client).');
+        });
+      });
       actions.append(openMagnet);
 
-      if (!compact) {
-        const copyMagnet = document.createElement('button');
-        copyMagnet.type = 'button';
-        copyMagnet.className = 'ghost-action-btn';
-        copyMagnet.textContent = 'Copy magnet';
-        copyMagnet.addEventListener('click', async () => {
-          const ok = await copyText(hit.magnetUri!);
-          copyMagnet.textContent = ok ? 'Copied!' : 'Copy failed';
-          window.setTimeout(() => { copyMagnet.textContent = 'Copy magnet'; }, 1400);
-        });
-        actions.append(copyMagnet);
-      }
+      const copyMagnet = document.createElement('button');
+      copyMagnet.type = 'button';
+      copyMagnet.className = 'ghost-action-btn';
+      copyMagnet.textContent = compact ? 'Copy' : 'Copy magnet';
+      copyMagnet.title = 'Copy magnet:? URI to clipboard';
+      copyMagnet.addEventListener('click', async () => {
+        const ok = await copyText(hit.magnetUri!);
+        copyMagnet.textContent = ok ? 'Copied!' : 'Failed';
+        if (ok) setStatus('Magnet link copied to clipboard.');
+        window.setTimeout(() => { copyMagnet.textContent = compact ? 'Copy' : 'Copy magnet'; }, 1400);
+      });
+      actions.append(copyMagnet);
     }
 
     if (hit.hasManifest) {
@@ -336,7 +341,7 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
       manifestBtn.type = 'button';
       manifestBtn.className = 'ghost-action-btn';
       manifestBtn.textContent = compact ? '.torrent' : 'Download .torrent';
-      manifestBtn.title = 'Downloads only the .torrent metadata file to your computer';
+      manifestBtn.title = 'Downloads only the .torrent metadata file (from Wayback cache) to your computer';
       manifestBtn.addEventListener('click', () => void downloadManifest(hit, manifestBtn));
       actions.append(manifestBtn);
     }
@@ -352,15 +357,16 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
       actions.append(openLink);
     }
 
-    if (hit.md5 && !compact) {
+    if (hit.md5 && (!hit.magnetUri || !compact)) {
       const copyMd5 = document.createElement('button');
       copyMd5.type = 'button';
       copyMd5.className = 'ghost-action-btn';
-      copyMd5.textContent = 'Copy MD5';
+      copyMd5.textContent = compact ? 'MD5' : 'Copy MD5';
+      copyMd5.title = `Copy MD5 hash (${hit.md5})`;
       copyMd5.addEventListener('click', async () => {
         const ok = await copyText(hit.md5);
-        copyMd5.textContent = ok ? 'Copied!' : 'Copy failed';
-        window.setTimeout(() => { copyMd5.textContent = 'Copy MD5'; }, 1200);
+        copyMd5.textContent = ok ? 'Copied!' : 'Failed';
+        window.setTimeout(() => { copyMd5.textContent = compact ? 'MD5' : 'Copy MD5'; }, 1200);
       });
       actions.append(copyMd5);
     }

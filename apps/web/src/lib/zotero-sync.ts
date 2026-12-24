@@ -45,9 +45,11 @@ const creatorType = (role: string, itemType: string): string => {
   return 'author';
 };
 
+// Zotero remains the source of truth for tags (e.g. orchestral instrumentation).
+// Seshat enriches bibliographic metadata back to Zotero without pushing tags.
 const comparable = (row: any, collections: string[]): Record<string, unknown> => ({
   title: String(row.title || ''), type: String(row.type || 'misc'), contributors: row.contributors || [],
-  issued: row.issued || null, identifiers: row.identifiers || {}, tags: row.tags || [],
+  issued: row.issued || null, identifiers: row.identifiers || {},
   abstract: row.abstract || '', language: row.language || '', publisher: row.publisher || '',
   publisherPlace: row.publisher_place ?? row.publisherPlace ?? '', url: row.url || '',
   collections: [...collections].sort(),
@@ -65,7 +67,6 @@ const zoteroDataFor = (row: any, collections: string[], base: Record<string, unk
   set('publisher', row.publisher || ''); set('place', row.publisher_place ?? row.publisherPlace ?? '');
   set('abstractNote', row.abstract || ''); set('language', row.language || ''); set('url', row.url || row.identifiers?.url || '');
   set('DOI', row.identifiers?.doi || ''); set('ISBN', (row.identifiers?.isbn || []).join(' ')); set('ISSN', (row.identifiers?.issn || []).join(' '));
-  set('tags', (row.tags || []).map((tag: string) => ({ tag })));
   result.collections = [...collections];
   return result;
 };

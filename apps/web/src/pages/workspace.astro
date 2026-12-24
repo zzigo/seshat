@@ -6,6 +6,7 @@ import { getCatalog, ownerKeyFor } from '../lib/catalog';
 import { referenceFileType } from '../lib/reference-file';
 import { chirpAccessAllowed } from '../lib/chirp-access';
 import { ghostSearchAllowed } from '../lib/user-accounts';
+import { seshatTopicsFromSource } from '../lib/library-maintenance';
 import { getZoteroConnectionStatus } from '../lib/zotero-connection';
 import '../styles/global.css';
 import 'dockview-core/dist/styles/dockview.css';
@@ -67,6 +68,8 @@ const payload = {
     language: reference.language || '',
     tags: reference.tags.join(', '),
     tagList: reference.tags,
+    seshatTags: seshatTopicsFromSource(reference.source),
+    ghostSearch: (reference.source as any)?.ghostSearch || null,
     keywords: keywordList(reference.source),
     abstract: reference.abstract || '',
     publisher: reference.publisher || '',
@@ -155,6 +158,9 @@ const zoteroTooltip = zoteroStatus.syncing ? 'Zotero synchronization in progress
           {ghostSearchEnabled && <button type="button" class="workspace-tool-icon" draggable="true" data-open-tool="ghost" title="Ghost Libraries (click or drag into workspace)" aria-label="Ghost Libraries">
             <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 14.5V8.5a4.5 4.5 0 0 1 9 0v6l-1.8-1.2-1.7 1.2-1.7-1.2-1.8 1.2-2-1.2Z"></path><circle cx="7.4" cy="8.2" r="0.65" fill="currentColor" stroke="none"></circle><circle cx="10.6" cy="8.2" r="0.65" fill="currentColor" stroke="none"></circle></svg>
           </button>}
+          <button type="button" class="workspace-tool-icon" draggable="true" data-open-tool="maintain" title="Maintain Library (click or drag into workspace)" aria-label="Maintain Library">
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5.5h11M3.5 9h11M3.5 12.5h11"></path><circle cx="6.5" cy="5.5" r="1.4" fill="var(--chrome)"></circle><circle cx="11.5" cy="9" r="1.4" fill="var(--chrome)"></circle><circle cx="7.5" cy="12.5" r="1.4" fill="var(--chrome)"></circle></svg>
+          </button>
           <button type="button" class="workspace-tool-icon" data-open-workspaces title="Workspaces" aria-label="Workspaces">
             <svg viewBox="0 0 18 18" aria-hidden="true"><rect x="2.5" y="3.5" width="13" height="11" rx="1.5"></rect><path d="M7.5 3.5v11M7.5 9h8"></path></svg>
           </button>

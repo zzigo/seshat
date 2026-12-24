@@ -28,13 +28,16 @@ import { lastReadTimestamp, sortRecentlyRead } from '../lib/recently-read';
 import { normalizeGraphKeyword, referencesSharingKeyword } from '../lib/graph-discovery';
 import { catalogKeywordFacets, referenceMatchesCatalogFacet } from '../lib/keyword-facets';
 import { mountGhostSearchPod } from '../lib/ghost-search-pod';
+import { mountMaintainLibraryPod } from '../lib/maintain-library-pod';
+import { isOrchestrationTag } from '../lib/library-maintenance';
+import { buildMagnetUri } from '../lib/ghost-search';
 import { mountCommandPalette, type CommandPaletteItem } from '../lib/command-palette';
 
 const forceX=(d3Force3d as any).forceX as (x?:number|((node:any)=>number))=>any;
 
 type ReferenceRow = {
   id: string; citeKey: string; type: string; title: string; contributors: Contributor[]; contributorsDisplay: string; year: number | string;
-  isbn: string; language: string; tags: string; tagList: string[]; keywords: string[]; abstract: string; format: string; fileType: string; filename: string;
+  isbn: string; language: string; tags: string; tagList: string[]; seshatTags?: string[]; ghostSearch?: { md5?: string; sourceId?: string; downloadId?: string; btih?: string; torrentName?: string } | null; keywords: string[]; abstract: string; format: string; fileType: string; filename: string;
   publisher: string; publisherPlace: string; url: string; dateAdded: string; lastReadAt: string;
   sourceProvider: string; zoteroMapped: boolean;
   bibliographicFields: Record<string,string>;
@@ -45,7 +48,7 @@ type LibraryNode = { id: string; name: string; description?: string; parentId?: 
 type SmartFolderNode = { id: string; name: string; filters: SmartFolderFilters; createdAt: string; updatedAt: string };
 type WorkspacePayload = { references: ReferenceRow[]; libraries: LibraryNode[]; smartFolders: SmartFolderNode[]; keywordStyles: Record<string,string>; chirpEnabled:boolean; ghostSearchEnabled?:boolean };
 type ShareTarget = { id: string; type: 'user' | 'group'; label: string; email?: string; emails?: string[]; memberCount?: number };
-type ToolKind = 'analysis' | 'annotation' | 'agent' | 'graph' | 'search' | 'ghost';
+type ToolKind = 'analysis' | 'annotation' | 'agent' | 'graph' | 'search' | 'ghost' | 'maintain';
 type Activity = {
   id: string;
   message: string;
@@ -857,10 +860,32 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     const inboxContext = Boolean((requestedCollectionId && isInboxLibraryId(requestedCollectionId))
       || (activeVirtualFolder === 'inbox-audit' && editableIds.length && editableIds.every((id) => isUnfiledReference(references.get(id)!))));
     const auditCandidate = editableIds.length === 1 ? inboxAuditState.byId.get(editableIds[0])?.candidateId : undefined;
+    const singleGhostRef = ids.length === 1 ? references.get(ids[0]) : undefined;
+    const ghostMeta = singleGhostRef?.ghostSearch || null;
+    const ghostMagnet = ghostMeta?.btih ? buildMagnetUri(ghostMeta.btih, ghostMeta.torrentName || singleGhostRef?.title) : null;
+    const ghostMenuItems: ContextMenuItem[] = ghostMeta ? [
+      ...(ghostMagnet ? [
+        { label: 'Open magnet (local client)', action: () => { void navigator.clipboard?.writeText(ghostMagnet).catch(() => undefined); window.location.href = ghostMagnet; setSaveState('Magnet copied and sent to local client'); } },
+        { label: 'Copy magnet link', action: async () => { await navigator.clipboard?.writeText(ghostMagnet); setSaveState('Magnet link copied'); } },
+      ] : []),
+      ...(ghostMeta.md5 && (ghostMeta.downloadId || ghostMeta.sourceId) ? [
+        { label: 'Download .torrent manifest', action: async () => {
+          setSaveState('Fetching .torrent manifest…', 'saving');
+          const res = await fetch('/api/ghost-search/manifest', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ md5: ghostMeta.md5, id: ghostMeta.downloadId || ghostMeta.sourceId }) });
+          if (!res.ok) { const err = await res.json().catch(() => ({})) as { error?: string }; setSaveState(err.error || 'Manifest unavailable', 'error'); return; }
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = `${ghostMeta.md5}.torrent`; document.body.append(a); a.click(); a.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          setSaveState('Saved .torrent manifest');
+        } },
+      ] : []),
+    ] : [];
     const removableIds = requestedCollectionId && !isInboxLibraryId(requestedCollectionId) && collection?.access !== 'viewer'
       ? editableIds.filter((id) => references.get(id)?.libraryIds.includes(requestedCollectionId)) : [];
     return [
     { label: `Merge duplicate group…`, disabled: duplicateGroupFor(editableIds).length < 2, action: () => openDuplicateMerge(editableIds) },
+    ...ghostMenuItems,
     ...(auditCandidate ? [{ label: 'Locate possible Zotero match', action: () => locateReference(auditCandidate) }] : []),
     { label: `Move selected item${editableIds.length===1?'':`s (${editableIds.length})`}…`, disabled:!editableIds.length,searchable:true,searchPlaceholder:'Filter collections…',children:moveDestinationItems(editableIds) },
     { label: `Copy selected item${editableIds.length===1?'':`s (${editableIds.length})`}…`, disabled:!editableIds.length,searchable:true,searchPlaceholder:'Filter collections…',children:moveDestinationItems(editableIds,true) },
@@ -2847,6 +2872,15 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
         }
         return;
       }
+      if (kind === 'maintain') {
+        mountMaintainLibraryPod({
+          element,
+          onOpenReference: (referenceId) => controller.openDocument(referenceId),
+          onDataChanged: () => window.setTimeout(() => window.location.reload(), 450),
+          addMobileCloseButton: (header) => addMobileCloseButton(header, panelId),
+        });
+        return;
+      }
       if (kind === 'ghost') {
         if (!payload.ghostSearchEnabled) {
           element.textContent = 'Ghost Libraries access is restricted.';
@@ -3243,6 +3277,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     const key = `${componentName} ${panelId}`.toLowerCase();
     if (key.includes('catalog')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="3.5" width="12" height="11" rx="1.5"></rect><path d="M3 7h12M7.5 7v7.5"></path></svg>';
     if (key.includes('ghost')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 14.5V8.5a4.5 4.5 0 0 1 9 0v6l-1.8-1.2-1.7 1.2-1.7-1.2-1.8 1.2-2-1.2Z"></path><circle cx="7.4" cy="8.2" r="0.65" fill="currentColor" stroke="none"></circle><circle cx="10.6" cy="8.2" r="0.65" fill="currentColor" stroke="none"></circle></svg>';
+    if (key.includes('maintain')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5.5h11M3.5 9h11M3.5 12.5h11"></path><circle cx="6.5" cy="5.5" r="1.4" fill="var(--chrome)"></circle><circle cx="11.5" cy="9" r="1.4" fill="var(--chrome)"></circle><circle cx="7.5" cy="12.5" r="1.4" fill="var(--chrome)"></circle></svg>';
     if (key.includes('graph')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="4.5" cy="9" r="1.75"></circle><circle cx="13" cy="4.5" r="1.75"></circle><circle cx="13" cy="13.5" r="1.75"></circle><path d="m6.1 8.1 5.3-2.7M6.1 9.9l5.3 2.7"></path></svg>';
     if (key.includes('search')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="8" cy="8" r="4.5"></circle><path d="m11.5 11.5 3.5 3.5"></path></svg>';
     if (key.includes('agent')) return '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5 10.6 7.4 15.5 9l-4.9 1.6L9 15.5l-1.6-4.9L2.5 9l4.9-1.6Z"></path></svg>';
@@ -3329,9 +3364,9 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     if (draggedTool) {
       event.nativeEvent.preventDefault();
       if (draggedTool === 'ghost' && !payload.ghostSearchEnabled) return;
-      const toolTitles: Record<string, string> = { agent: 'AI agent', graph: 'Knowledge Graph', search: 'Corpus Search', ghost: 'Ghost Libraries' };
+      const toolTitles: Record<string, string> = { agent: 'AI agent', graph: 'Knowledge Graph', search: 'Corpus Search', ghost: 'Ghost Libraries', maintain: 'Maintain Library' };
       const title = toolTitles[draggedTool] || draggedTool;
-      const panelId = draggedTool === 'graph' ? 'tool-knowledge-graph' : draggedTool === 'ghost' ? 'tool-ghost-global' : `tool-${draggedTool}-drop-${Date.now()}`;
+      const panelId = draggedTool === 'graph' ? 'tool-knowledge-graph' : draggedTool === 'ghost' ? 'tool-ghost-global' : draggedTool === 'maintain' ? 'tool-maintain-global' : `tool-${draggedTool}-drop-${Date.now()}`;
       const existing = api.getPanel(panelId);
       if (existing) {
         existing.api.moveTo({ group: event.group, position: event.position });
@@ -3392,6 +3427,60 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     const people = section('Persons','Add or edit persons and their roles',() => openContributorEditor(row));
     row.contributors.forEach((person) => { const item = document.createElement('button'); item.type = 'button'; item.className = 'property-person'; item.disabled = row.access === 'viewer'; item.textContent = `${person.role || 'author'} · ${person.family || person.literal || ''}${person.given ? `, ${person.given}` : ''}`; item.addEventListener('click',() => openContributorEditor(row)); people.appendChild(item); });
     biblatexFieldsFor(row.type).filter((definition)=>definition.key!=='title').forEach(biblatexField);
+    const zoteroTagBlock = section('Instrumentation / Zotero', 'Managed in Zotero (pull-only)', () => undefined);
+    zoteroTagBlock.querySelector('button')?.remove();
+    const zoteroTagsWrap = document.createElement('div');
+    zoteroTagsWrap.className = 'property-token-wrap';
+    (row.tagList || []).forEach((tag) => {
+      const token = document.createElement('span');
+      token.className = `property-token ${isOrchestrationTag(tag) ? 'property-token-orch' : 'property-token-zotero'}`;
+      token.textContent = tag;
+      zoteroTagsWrap.appendChild(token);
+    });
+    if (!(row.tagList || []).length) {
+      const emptyTag = document.createElement('span'); emptyTag.className = 'property-muted-note'; emptyTag.textContent = 'No Zotero tags'; zoteroTagsWrap.appendChild(emptyTag);
+    }
+    zoteroTagBlock.appendChild(zoteroTagsWrap);
+
+    const saveItemTopics = async (nextTopics: string[]) => {
+      row.seshatTags = nextTopics;
+      renderProperties(row.id);
+      setSaveState('saving Seshat topics…', 'saving');
+      const res = await fetch('/api/library/maintenance/tags', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'set-item-topics', referenceId: row.id, topics: nextTopics }),
+      });
+      setSaveState(res.ok ? 'Seshat topics saved (Zotero untouched)' : 'Could not save topics', res.ok ? undefined : 'error');
+    };
+    const seshatTopicBlock = section('Seshat Topics (local only)', 'Add Seshat-only thematic topic', () => {
+      const added = window.prompt('Add Seshat topic (never pushed to Zotero):')?.trim();
+      if (!added) return;
+      const next = [...new Set([...(row.seshatTags || []), added])];
+      void saveItemTopics(next);
+    });
+    const seshatTopicsWrap = document.createElement('div');
+    seshatTopicsWrap.className = 'property-token-wrap';
+    (row.seshatTags || []).forEach((topic) => {
+      const token = document.createElement('span');
+      token.className = 'property-token property-token-seshat';
+      token.textContent = topic;
+      if (row.access !== 'viewer') {
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'property-token-remove';
+        rm.textContent = '×';
+        rm.title = `Remove "${topic}"`;
+        rm.addEventListener('click', () => void saveItemTopics((row.seshatTags || []).filter((item) => item !== topic)));
+        token.appendChild(rm);
+      }
+      seshatTopicsWrap.appendChild(token);
+    });
+    if (!(row.seshatTags || []).length) {
+      const emptyTopic = document.createElement('span'); emptyTopic.className = 'property-muted-note'; emptyTopic.textContent = 'No Seshat-only topics yet'; seshatTopicsWrap.appendChild(emptyTopic);
+    }
+    seshatTopicBlock.appendChild(seshatTopicsWrap);
+
     const keywords = section('Keywords','Keywords are managed in the cloud at left',() => undefined);
     keywords.querySelector('button')?.remove(); row.keywords.forEach((keyword) => { const token = document.createElement('div'); token.className = 'property-token'; const color = payload.keywordStyles[keyword]; if (color) token.style.boxShadow = `inset 3px 0 ${color}`; token.textContent = keyword; keywords.appendChild(token); });
     propertiesContent.appendChild(form);
@@ -3424,6 +3513,15 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       let title = kind === 'agent' ? 'AI agent' : kind[0].toUpperCase() + kind.slice(1);
       if (kind === 'graph') title = globalGraph ? 'Knowledge Graph' : 'Graph';
       if (kind === 'search') title = 'Corpus Search';
+      if (kind === 'maintain') {
+        const panelId = 'tool-maintain-global';
+        const existing = api.getPanel(panelId);
+        if (existing) { existing.api.setActive(); maximizePhonePanel(panelId); return; }
+        closePhoneAuxiliaryPanels(panelId);
+        addPanel(panelId, 'tool:maintain:', 'Maintain Library', 'right');
+        maximizePhonePanel(panelId);
+        return;
+      }
       if (kind === 'ghost') {
         const panelId = 'tool-ghost-global';
         const existing = api.getPanel(panelId);
@@ -4763,6 +4861,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
         { id: 'cmd:search', category: 'command', title: 'Corpus Search', subtitle: 'Hybrid lexical, semantic & graph search', searchText: 'corpus search hybrid semantic find', run: () => controller.openTool('search') },
         { id: 'cmd:graph', category: 'command', title: 'Knowledge Graph', subtitle: 'Explore global citation and concept graph', searchText: 'knowledge graph citations concepts', run: () => controller.openTool('graph', null) },
         ...(payload.ghostSearchEnabled ? [{ id: 'cmd:ghost', category: 'command' as const, title: 'Ghost Libraries', subtitle: 'Search offline Swarmholler catalog', searchText: 'ghost libraries swarmholler books torrents', run: () => controller.openTool('ghost') }] : []),
+        { id: 'cmd:maintain', category: 'command', title: 'Maintain Library', subtitle: 'Bulk curate tags, isolate Zotero orchestration & clean floating items', searchText: 'maintain library tags bulk clean floating zotero orchestration', run: () => controller.openTool('maintain') },
         { id: 'cmd:agent', category: 'command', title: 'AI agent', subtitle: 'Open workspace AI pod', searchText: 'ai agent assistant', run: () => controller.openTool('agent') },
         { id: 'cmd:workspaces', category: 'command', title: 'Workspaces', subtitle: 'Switch or save Dockview layouts', searchText: 'workspaces layouts pods', run: () => root.querySelector<HTMLButtonElement>('[data-open-workspaces]')?.click() },
         { id: 'cmd:sidebar', category: 'command', title: 'Toggle Sidebar', shortcut: '⌘\\', searchText: 'toggle sidebar collapse expand navigation', run: () => { const collapsed = root.classList.contains('collapsed-sidebar'); window.dispatchEvent(new CustomEvent('seshat:set-sidebar', { detail: { collapsed: !collapsed } })); } },
