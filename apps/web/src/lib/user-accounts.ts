@@ -22,6 +22,7 @@ export interface UserAccount {
   lastSeenAt: string;
   lastLoginAt?: string;
   approvedAt?: string;
+  ghostSearchEnabled: boolean;
 }
 
 const fromRow = (row: any): UserAccount => ({
@@ -34,6 +35,7 @@ const fromRow = (row: any): UserAccount => ({
   lastSeenAt: new Date(row.last_seen_at).toISOString(),
   lastLoginAt: row.last_login_at ? new Date(row.last_login_at).toISOString() : undefined,
   approvedAt: row.approved_at ? new Date(row.approved_at).toISOString() : undefined,
+  ghostSearchEnabled: row.ghost_search_enabled === true,
 });
 
 const activityHeartbeat = new Map<string, number>();
@@ -139,6 +141,27 @@ export const setAccountApproval = async (ownerKey: string, action: 'approve'|'su
   );
   if (!result.rows[0]) throw new Error('ACCOUNT_NOT_FOUND');
   return fromRow(result.rows[0]);
+};
+
+export const setGhostSearchAccess = async (ownerKey: string, enabled: boolean): Promise<UserAccount> => {
+  const catalog = getCatalog(); await catalog.ensureSchema();
+  const result = await catalog.pool.query(
+    `UPDATE catalog_user_accounts SET ghost_search_enabled=$2,updated_at=now() WHERE owner_key=$1 RETURNING *`,
+    [ownerKey, enabled === true],
+  );
+  if (!result.rows[0]) throw new Error('ACCOUNT_NOT_FOUND');
+  return fromRow(result.rows[0]);
+};
+
+export const ghostSearchAllowed = async (session: any, ownerKey: string): Promise<boolean> => {
+  if (isSessionAccountAdmin(session)) return true;
+  const email = sessionIdentity(session).email;
+  if (!email) return false;
+  const envAllowed = String(process.env.GHOST_SEARCH_ALLOWED_EMAILS || '')
+    .split(',').map((item) => item.trim().toLowerCase()).filter(Boolean);
+  if (envAllowed.includes(email)) return true;
+  const account = await getUserAccount(ownerKey);
+  return Boolean(account?.ghostSearchEnabled);
 };
 
 export const assertManagedStorageQuota = async (ownerKey:string, additionalBytes:number, replacedBytes=0):Promise<void> => {

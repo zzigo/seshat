@@ -5,6 +5,7 @@ import DropLayer from '../components/DropLayer.astro';
 import { getCatalog, ownerKeyFor } from '../lib/catalog';
 import { referenceFileType } from '../lib/reference-file';
 import { chirpAccessAllowed } from '../lib/chirp-access';
+import { ghostSearchAllowed } from '../lib/user-accounts';
 import { getZoteroConnectionStatus } from '../lib/zotero-connection';
 import '../styles/global.css';
 import 'dockview-core/dist/styles/dockview.css';
@@ -17,6 +18,7 @@ const emailHash = crypto.createHash('md5').update(email.trim().toLowerCase()).di
 const avatarUrl = `https://www.gravatar.com/avatar/${emailHash}?s=32&d=identicon`;
 const ownerKey = ownerKeyFor(email);
 const chirpEnabled = chirpAccessAllowed(email);
+const ghostSearchEnabled = await ghostSearchAllowed(Astro.locals.session, ownerKey);
 const catalog = getCatalog();
 await catalog.ensureSchema();
 const [references, libraries, smartFolders, keywordStyleRows, zoteroStatus, zoteroMappingRows, readingStateRows, paperStatusRows, annotationStatusRows] = await Promise.all([
@@ -97,6 +99,7 @@ const payload = {
   libraries,
   smartFolders,
   chirpEnabled,
+  ghostSearchEnabled,
   keywordStyles: Object.fromEntries(keywordStyleRows.rows.map((row:any) => [row.keyword,row.color])),
 };
 const serialized = JSON.stringify(payload).replace(/</g, '\\u003c');
@@ -145,6 +148,7 @@ const zoteroTooltip = zoteroStatus.syncing ? 'Zotero synchronization in progress
           <button type="button" data-open-tool="agent">AI agent</button>
           <button type="button" data-open-tool="graph">Knowledge Graph</button>
           <button type="button" data-open-tool="search">Corpus Search</button>
+          {ghostSearchEnabled && <button type="button" data-open-tool="ghost">Ghost Libraries</button>}
           <button type="button" data-open-workspaces title="Workspaces">Workspaces</button>
         </nav>
         <div class="workspace-session">

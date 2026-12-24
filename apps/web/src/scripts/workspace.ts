@@ -29,6 +29,7 @@ import { GRAPH_LAYOUT_DEFAULTS, citationHierarchyDepths, compactGraphAuthor, con
 import { lastReadTimestamp, sortRecentlyRead } from '../lib/recently-read';
 import { normalizeGraphKeyword, referencesSharingKeyword } from '../lib/graph-discovery';
 import { catalogKeywordFacets, referenceMatchesCatalogFacet } from '../lib/keyword-facets';
+import { mountGhostSearchPod } from '../lib/ghost-search-pod';
 
 registerAllModules();
 const forceX=(d3Force3d as any).forceX as (x?:number|((node:any)=>number))=>any;
@@ -44,9 +45,9 @@ type ReferenceRow = {
 };
 type LibraryNode = { id: string; name: string; description?: string; parentId?: string; itemCount: number; access: 'owner' | 'viewer'; sharedByEmail?: string };
 type SmartFolderNode = { id: string; name: string; filters: SmartFolderFilters; createdAt: string; updatedAt: string };
-type WorkspacePayload = { references: ReferenceRow[]; libraries: LibraryNode[]; smartFolders: SmartFolderNode[]; keywordStyles: Record<string,string>; chirpEnabled:boolean };
+type WorkspacePayload = { references: ReferenceRow[]; libraries: LibraryNode[]; smartFolders: SmartFolderNode[]; keywordStyles: Record<string,string>; chirpEnabled:boolean; ghostSearchEnabled?:boolean };
 type ShareTarget = { id: string; type: 'user' | 'group'; label: string; email?: string; emails?: string[]; memberCount?: number };
-type ToolKind = 'analysis' | 'annotation' | 'agent' | 'graph' | 'search';
+type ToolKind = 'analysis' | 'annotation' | 'agent' | 'graph' | 'search' | 'ghost';
 type Activity = {
   id: string;
   message: string;
@@ -2922,6 +2923,35 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
         }
         return;
       }
+      if (kind === 'ghost') {
+        if (!payload.ghostSearchEnabled) {
+          element.textContent = 'Ghost Libraries access is restricted.';
+          return;
+        }
+        mountGhostSearchPod({
+          element,
+          getActiveLibraryId: () => activeLibrary,
+          findLocalMatch: (hit) => {
+            const normTitle = normalize(hit.title);
+            const normAuthor = normalize(hit.author).split(/[;,]/)[0]?.trim() || '';
+            for (const ref of payload.references) {
+              if (normTitle && normalize(ref.title) === normTitle) {
+                if (!normAuthor || normalize(ref.contributorsDisplay).includes(normAuthor)) {
+                  return { id: ref.id, title: ref.title, citeKey: ref.citeKey };
+                }
+              }
+            }
+            return null;
+          },
+          onOpenReference: (referenceId) => controller.openDocument(referenceId),
+          onStubCreated: (ref) => {
+            setSaveState(`Added stub: ${ref.title || 'reference'}`);
+            window.setTimeout(() => window.location.reload(), 650);
+          },
+          addMobileCloseButton: (header) => addMobileCloseButton(header, panelId),
+        });
+        return;
+      }
       if (kind === 'search') {
         element.classList.remove('future-tool-pod');
         element.classList.add('search-tool-pod');
@@ -3385,12 +3415,22 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     },
     openDerivative(referenceId: string, kind: 'text' | 'structure') { const ref = references.get(referenceId);const panelId=`${kind}-${referenceId}`;closePhoneAuxiliaryPanels(panelId);addPanel(panelId, `${kind}:${referenceId}`, `${kind === 'text' ? 'Text' : 'Structure'} · ${ref?.title || ''}`, 'right');maximizePhonePanel(panelId); },
     openTool(kind: ToolKind, referenceId: string | null | undefined = activeReference || undefined) {
+      if (kind === 'ghost' && !payload.ghostSearchEnabled) return;
       const globalGraph = kind === 'graph' && referenceId === null;
-      const effectiveReferenceId = globalGraph ? undefined : referenceId || undefined;
+      const effectiveReferenceId = globalGraph || kind === 'ghost' ? undefined : referenceId || undefined;
       const suffix = effectiveReferenceId || 'global';
       let title = kind === 'agent' ? 'AI agent' : kind[0].toUpperCase() + kind.slice(1);
       if (kind === 'graph') title = globalGraph ? 'Knowledge Graph' : 'Graph';
       if (kind === 'search') title = 'Corpus Search';
+      if (kind === 'ghost') {
+        const panelId = 'tool-ghost-global';
+        const existing = api.getPanel(panelId);
+        if (existing) { existing.api.setActive(); maximizePhonePanel(panelId); return; }
+        closePhoneAuxiliaryPanels(panelId);
+        addPanel(panelId, 'tool:ghost:', 'Ghost Libraries', 'right');
+        maximizePhonePanel(panelId);
+        return;
+      }
       if (kind === 'graph') {
         const panelId = globalGraph ? 'tool-knowledge-graph' : 'tool-graph';
         const existing = api.getPanel(panelId);

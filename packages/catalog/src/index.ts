@@ -699,9 +699,11 @@ const schema = `
     last_login_at timestamptz,
     approved_at timestamptz,
     approved_by text,
+    ghost_search_enabled boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
   );
+  ALTER TABLE catalog_user_accounts ADD COLUMN IF NOT EXISTS ghost_search_enabled boolean NOT NULL DEFAULT false;
   CREATE UNIQUE INDEX IF NOT EXISTS catalog_user_accounts_email_idx ON catalog_user_accounts(lower(primary_email));
   CREATE INDEX IF NOT EXISTS catalog_user_accounts_status_idx ON catalog_user_accounts(status,created_at DESC);
   CREATE TABLE IF NOT EXISTS catalog_user_activity (

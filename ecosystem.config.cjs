@@ -10,6 +10,20 @@ if (fs.existsSync(envPath)) {
   }
 }
 
+const swarmhollerDir = fileEnv.SWARMHOLLER_DIR || '/opt/swarmholler';
+const swarmhollerBin = path.join(swarmhollerDir, 'swarmholler');
+const swarmhollerPort = String(fileEnv.SWARMHOLLER_PORT || '8743');
+const swarmhollerApps = fs.existsSync(swarmhollerBin) ? [{
+  name: 'seshat-swarmholler',
+  cwd: swarmhollerDir,
+  script: swarmhollerBin,
+  interpreter: path.join(swarmhollerDir, '.venv/bin/python'),
+  args: `--serve --port ${swarmhollerPort}`,
+  env: { ...fileEnv, PYTHONUNBUFFERED: '1' },
+  max_memory_restart: '500M',
+  time: true,
+}] : [];
+
 module.exports = {
   apps: [{
     name: 'seshat-web',
@@ -39,5 +53,5 @@ module.exports = {
     env: { ...fileEnv, NODE_ENV: 'production', ZOTERO_SYNC_POLL_MS: fileEnv.ZOTERO_SYNC_POLL_MS || '60000' },
     max_memory_restart: '500M',
     time: true,
-  }],
+  }, ...swarmhollerApps],
 };

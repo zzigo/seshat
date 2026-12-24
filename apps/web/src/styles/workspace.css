@@ -1592,3 +1592,257 @@ html { max-width: 100%; overflow: hidden; }
   background: rgba(170, 51, 51, 0.15);
 }
 
+/* Ghost Libraries Dockview pod */
+.ghost-search-pod {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.ghost-pod-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ghost-pod-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ghost-pod-title-row h2 {
+  margin: 0;
+  font-size: 16px;
+  font-family: Georgia, serif;
+  font-weight: 500;
+}
+
+.ghost-pod-subtitle {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ghost-pod-badge {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ghost-pod-badge.is-online {
+  color: #2f7d4a;
+  border-color: color-mix(in srgb, #2f7d4a 45%, transparent);
+}
+
+.ghost-pod-badge.is-offline {
+  color: #aa3434;
+  border-color: color-mix(in srgb, #aa3434 45%, transparent);
+}
+
+.ghost-pod-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ghost-pod-row,
+.ghost-pod-filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ghost-pod-form input,
+.ghost-pod-form select {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: var(--field, var(--paper-deep));
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.ghost-pod-form select {
+  flex: 0 0 130px;
+}
+
+.ghost-pod-submit {
+  padding: 6px 14px;
+  background: var(--ink);
+  color: var(--paper);
+  border: 0;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ghost-pod-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 16px;
+  font-size: 11px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+
+.ghost-pod-status .is-error {
+  color: #aa3434;
+}
+
+.ghost-pod-pager {
+  display: flex;
+  gap: 6px;
+}
+
+.ghost-pod-pager button {
+  padding: 2px 8px;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.ghost-pod-pager button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.ghost-pod-results {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+
+.ghost-pod-empty {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 20px 0;
+}
+
+.ghost-pod-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ghost-hit {
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  background: var(--paper-deep, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ghost-hit-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ghost-hit-title {
+  margin: 0;
+  font-size: 14px;
+  font-family: Georgia, serif;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.ghost-hit-pills {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.ghost-pill {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: transparent;
+}
+
+.ghost-pill-format {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ghost-pill-local {
+  cursor: pointer;
+  color: var(--accent, #2f7d4a);
+  border-color: color-mix(in srgb, var(--accent, #2f7d4a) 45%, transparent);
+}
+
+.ghost-hit-meta {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.ghost-hit-release {
+  font-size: 11px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+
+.ghost-hit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ghost-action-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ghost-action-btn:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.ghost-action-btn.is-primary {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
+.ghost-action-btn.is-done {
+  color: #2f7d4a;
+  border-color: color-mix(in srgb, #2f7d4a 45%, transparent);
+}
+
+.ghost-action-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
