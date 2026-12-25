@@ -889,6 +889,8 @@ const pushAnnotations = async (input: {
         r.x2 ?? ((r.x ?? 0) + (r.width ?? 0)),
         r.y2 ?? ((r.y ?? 0) + (r.height ?? 0)),
       ]);
+      const pageIndex = Math.max(0, page - 1);
+      const sortIndex = `${String(pageIndex).padStart(5, '0')}|000000|00000`;
       zoteroAnnotation = {
         itemType: 'annotation',
         parentItem: attachmentKey,
@@ -897,11 +899,12 @@ const pushAnnotations = async (input: {
         annotationComment: row.note || '',
         annotationColor: row.color || '#ffd400',
         annotationPageLabel: String(page),
+        annotationSortIndex: sortIndex,
         annotationPosition: JSON.stringify({
-          pageIndex: Math.max(0, page - 1),
+          pageIndex,
           rects: rects.length ? rects : [[0, 0, 100, 100]],
         }),
-        tags: (row.tags || []).map((tag: string) => ({ tag })),
+        tags: [],
       };
     }
 
