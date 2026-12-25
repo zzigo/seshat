@@ -1,4 +1,4 @@
-import type { FloatingItemSummary, TagStat } from './library-maintenance';
+import { SESHAT_TAG_COLORS, type FloatingItemSummary, type TagStat } from './library-maintenance';
 
 interface MaintenanceOverview {
   zoteroTags: TagStat[];
@@ -159,6 +159,12 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
     bulkBar.className = 'maintain-bulk-bar';
     const countLabel = document.createElement('span');
 
+    const migrateToOrchBtn = document.createElement('button');
+    migrateToOrchBtn.type = 'button';
+    migrateToOrchBtn.className = 'maintain-btn is-orch';
+    migrateToOrchBtn.textContent = 'Move to Orchestration';
+    migrateToOrchBtn.title = 'Classifies as Orchestration and moves back into Zotero tags';
+
     const migrateBtn = document.createElement('button');
     migrateBtn.type = 'button';
     migrateBtn.className = 'maintain-btn is-accent';
@@ -183,13 +189,24 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
     const syncTagBulkBar = () => {
       const picked = [...selectedTags.values()];
       const allInZotero = picked.length > 0 && picked.every((t) => t.layer === 'zotero');
+      const canMoveToOrch = picked.length > 0 && picked.some((t) => t.layer === 'seshat' || t.kind !== 'orchestration');
       const singleLayer = picked.length > 0 && new Set(picked.map((t) => t.layer)).size === 1 ? picked[0].layer : null;
       countLabel.textContent = `${picked.length} selected`;
+      migrateToOrchBtn.disabled = !canMoveToOrch;
       migrateBtn.disabled = !allInZotero;
       renameBtn.disabled = picked.length !== 1;
       mergeBtn.disabled = picked.length < 2 || !singleLayer;
       deleteBtn.disabled = !picked.length || !singleLayer;
     };
+
+    migrateToOrchBtn.addEventListener('click', () => {
+      const picked = [...selectedTags.values()];
+      if (!picked.length) return;
+      void runTagMutation(
+        { action: 'migrate-to-orchestration', tags: picked.map((t) => t.tag) },
+        `Moved ${picked.length} tag${picked.length === 1 ? '' : 's'} to Orchestration`,
+      );
+    });
 
     migrateBtn.addEventListener('click', () => {
       const picked = [...selectedTags.values()];
@@ -235,7 +252,7 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
     });
 
     syncTagBulkBar();
-    bulkBar.append(countLabel, migrateBtn, renameBtn, mergeBtn, deleteBtn);
+    bulkBar.append(countLabel, migrateToOrchBtn, migrateBtn, renameBtn, mergeBtn, deleteBtn);
 
     let listSource: TagStat[] = [];
     if (tagScope === 'orchestration') listSource = data.zoteroTags.filter((t) => t.kind === 'orchestration');
@@ -270,12 +287,63 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
         const chip = document.createElement('span');
         chip.className = `maintain-tag-chip is-${stat.layer === 'seshat' ? 'seshat' : stat.kind}`;
         chip.textContent = stat.tag;
+        const applyChipColor = (color: string | null | undefined) => {
+          if (color) {
+            chip.style.setProperty('--tag-color', color);
+            chip.classList.add('has-custom-color');
+          } else {
+            chip.style.removeProperty('--tag-color');
+            chip.classList.remove('has-custom-color');
+          }
+        };
+        applyChipColor(stat.color);
 
         const meta = document.createElement('span');
         meta.className = 'maintain-row-meta';
         meta.textContent = `${stat.count} item${stat.count === 1 ? '' : 's'} · ${stat.layer === 'seshat' ? 'Seshat-only' : stat.kind === 'orchestration' ? 'Zotero orch.' : 'Zotero'}`;
 
-        row.append(cb, chip, meta);
+        row.append(cb, chip);
+
+        if (stat.layer === 'seshat') {
+          const swatches = document.createElement('span');
+          swatches.className = 'maintain-color-swatches';
+          swatches.addEventListener('click', (event) => event.preventDefault());
+          const paintTag = async (nextColor: string | null) => {
+            stat.color = nextColor;
+            applyChipColor(nextColor);
+            swatches.querySelectorAll<HTMLButtonElement>('[data-swatch]').forEach((b) => {
+              b.classList.toggle('is-active', (b.dataset.swatch || null) === nextColor);
+            });
+            try {
+              const res = await fetch('/api/library/maintenance/tags', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ action: 'set-color', layer: 'seshat', tags: [stat.tag], color: nextColor }),
+              });
+              if (!res.ok) throw new Error('Could not save tag color');
+              setStatus(nextColor ? `Painted "${stat.tag}"` : `Cleared color on "${stat.tag}"`);
+            } catch (error) {
+              setStatus(error instanceof Error ? error.message : 'Color update failed', true);
+            }
+          };
+          for (const hex of SESHAT_TAG_COLORS) {
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.className = `maintain-color-dot${stat.color === hex ? ' is-active' : ''}`;
+            dot.dataset.swatch = hex;
+            dot.style.background = hex;
+            dot.title = `Paint "${stat.tag}" (${hex})`;
+            dot.addEventListener('click', (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              void paintTag(stat.color === hex ? null : hex);
+            });
+            swatches.append(dot);
+          }
+          row.append(swatches);
+        }
+
+        row.append(meta);
         listEl.append(row);
       }
     }

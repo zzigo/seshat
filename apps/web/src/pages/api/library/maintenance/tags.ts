@@ -34,7 +34,23 @@ export const POST: APIRoute = async ({ request, locals }) => {
     return Response.json({ ok: true, referenceId, topics });
   }
 
-  if (action === 'rename' || action === 'merge' || action === 'delete' || action === 'migrate-to-seshat') {
+  if (action === 'set-color') {
+    const targetTags = Array.isArray(body.tags) ? body.tags.map((t) => String(t || '').trim()).filter(Boolean) : [];
+    if (!targetTags.length) return Response.json({ error: 'no_tags_specified' }, { status: 400 });
+    const rawColor = body.color == null ? null : String(body.color).trim();
+    const color = rawColor && /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : null;
+    for (const tag of targetTags) {
+      await catalog.pool.query(
+        `INSERT INTO catalog_tag_rules (owner_key, tag, kind, color, updated_at)
+         VALUES ($1, $2, $3, $4, now())
+         ON CONFLICT (owner_key, tag) DO UPDATE SET color = excluded.color, updated_at = now()`,
+        [ownerKey, tag, layer === 'zotero' ? 'orchestration' : 'thematic', color],
+      );
+    }
+    return Response.json({ ok: true, action, updatedCount: targetTags.length, color });
+  }
+
+  if (action === 'rename' || action === 'merge' || action === 'delete' || action === 'migrate-to-seshat' || action === 'migrate-to-orchestration') {
     const targetTags = action === 'rename'
       ? [String(body.from || '').trim()].filter(Boolean)
       : (Array.isArray(body.tags) ? body.tags.map((t) => String(t || '').trim()).filter(Boolean) : []);
@@ -81,6 +97,24 @@ export const POST: APIRoute = async ({ request, locals }) => {
           continue;
         }
 
+        if (action === 'migrate-to-orchestration') {
+          const fromSeshat = currentTopics.filter((t) => targetSet.has(t));
+          if (fromSeshat.length) {
+            const nextTags = [...new Set([...currentTags, ...fromSeshat])];
+            const nextTopics = currentTopics.filter((t) => !targetSet.has(t));
+            await client.query(
+              `UPDATE catalog_references
+               SET tags = $3::text[],
+                   source = jsonb_set(COALESCE(source, '{}'::jsonb), '{seshatTags}', $4::jsonb, true),
+                   updated_at = now()
+               WHERE owner_key = $1 AND id = $2`,
+              [ownerKey, id, nextTags, JSON.stringify(nextTopics)],
+            );
+            updatedCount += 1;
+          }
+          continue;
+        }
+
         if (layer === 'zotero') {
           if (!currentTags.some((t) => targetSet.has(t))) continue;
           const nextTags = [...new Set(
@@ -104,6 +138,17 @@ export const POST: APIRoute = async ({ request, locals }) => {
             [ownerKey, id, JSON.stringify(nextTopics)],
           );
           updatedCount += 1;
+        }
+      }
+      if (action === 'migrate-to-orchestration' || action === 'migrate-to-seshat') {
+        const nextKind = action === 'migrate-to-orchestration' ? 'orchestration' : 'thematic';
+        for (const tag of targetSet) {
+          await client.query(
+            `INSERT INTO catalog_tag_rules (owner_key, tag, kind, updated_at)
+             VALUES ($1, $2, $3, now())
+             ON CONFLICT (owner_key, tag) DO UPDATE SET kind = excluded.kind, updated_at = now()`,
+            [ownerKey, tag, nextKind],
+          );
         }
       }
       await client.query('COMMIT');

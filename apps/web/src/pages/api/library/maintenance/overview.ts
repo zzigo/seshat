@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { getCatalog, ownerKeyFor, sessionIdentity } from '../../../../lib/catalog';
-import { isOrchestrationTag, seshatTopicsFromSource, type FloatingItemSummary, type TagStat } from '../../../../lib/library-maintenance';
+import { classifyTagKind, seshatTopicsFromSource, type FloatingItemSummary, type TagRule, type TagStat } from '../../../../lib/library-maintenance';
 
 export const GET: APIRoute = async ({ locals }) => {
   const session = (locals as any).session;
@@ -10,7 +10,7 @@ export const GET: APIRoute = async ({ locals }) => {
   const catalog = getCatalog();
   await catalog.ensureSchema();
 
-  const [refsRes, zoteroRes, libNamesRes, origRes] = await Promise.all([
+  const [refsRes, zoteroRes, libNamesRes, origRes, rulesRes] = await Promise.all([
     catalog.pool.query(
       `SELECT id, cite_key, title, issued, tags, source, created_at
        FROM catalog_references
@@ -34,7 +34,15 @@ export const GET: APIRoute = async ({ locals }) => {
        WHERE r.owner_key = $1 AND a.kind = 'original'`,
       [ownerKey],
     ),
+    catalog.pool.query('SELECT tag, kind, color FROM catalog_tag_rules WHERE owner_key = $1', [ownerKey]),
   ]);
+
+  const rulesMap = new Map<string, TagRule>(
+    rulesRes.rows.map((r: any) => [
+      String(r.tag),
+      { kind: r.kind === 'orchestration' ? 'orchestration' : 'thematic', color: r.color ? String(r.color) : null },
+    ]),
+  );
 
   const zoteroIds = new Set(zoteroRes.rows.map((r: any) => String(r.reference_id)));
   const libsByRef = new Map<string, string[]>(libNamesRes.rows.map((r: any) => [String(r.reference_id), (r.names || []).map(String)]));
@@ -85,8 +93,9 @@ export const GET: APIRoute = async ({ locals }) => {
     .map(([tag, info]) => ({
       tag,
       count: info.count,
-      kind: (isOrchestrationTag(tag) ? 'orchestration' : 'thematic') as 'orchestration' | 'thematic',
+      kind: classifyTagKind(tag, rulesMap),
       layer: 'zotero' as const,
+      color: rulesMap.get(tag)?.color || null,
       sampleIds: info.sampleIds,
     }))
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
@@ -97,6 +106,7 @@ export const GET: APIRoute = async ({ locals }) => {
       count: info.count,
       kind: 'thematic' as const,
       layer: 'seshat' as const,
+      color: rulesMap.get(tag)?.color || null,
       sampleIds: info.sampleIds,
     }))
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));

@@ -357,6 +357,15 @@ const schema = `
     PRIMARY KEY(owner_key,keyword)
   );
 
+  CREATE TABLE IF NOT EXISTS catalog_tag_rules (
+    owner_key text NOT NULL,
+    tag text NOT NULL,
+    kind text NOT NULL DEFAULT 'thematic' CHECK (kind IN ('orchestration','thematic')),
+    color text,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(owner_key,tag)
+  );
+
   CREATE TABLE IF NOT EXISTS catalog_tts_usage (
     provider text NOT NULL,
     month text NOT NULL,

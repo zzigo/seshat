@@ -20,9 +20,10 @@ const chirpEnabled = chirpAccessAllowed(email);
 const ghostSearchEnabled = await ghostSearchAllowed(Astro.locals.session, ownerKey);
 const catalog = getCatalog();
 await catalog.ensureSchema();
-const [references, libraries, smartFolders, keywordStyleRows, zoteroStatus, zoteroMappingRows, readingStateRows, paperStatusRows, annotationStatusRows] = await Promise.all([
+const [references, libraries, smartFolders, keywordStyleRows, tagRuleRows, zoteroStatus, zoteroMappingRows, readingStateRows, paperStatusRows, annotationStatusRows] = await Promise.all([
   catalog.list(ownerKey, 10_000), catalog.listLibraries(ownerKey), catalog.listSmartFolders(ownerKey),
   catalog.pool.query('SELECT keyword,color FROM catalog_keyword_styles WHERE owner_key=$1 ORDER BY lower(keyword)', [ownerKey]),
+  catalog.pool.query('SELECT tag,kind,color FROM catalog_tag_rules WHERE owner_key=$1', [ownerKey]).catch(() => ({ rows: [] })),
   getZoteroConnectionStatus(ownerKey),
   catalog.pool.query('SELECT reference_id FROM catalog_zotero_items WHERE owner_key=$1', [ownerKey]),
   catalog.pool.query(
@@ -102,6 +103,7 @@ const payload = {
   chirpEnabled,
   ghostSearchEnabled,
   keywordStyles: Object.fromEntries(keywordStyleRows.rows.map((row:any) => [row.keyword,row.color])),
+  tagRules: Object.fromEntries(tagRuleRows.rows.map((row:any) => [String(row.tag), { kind: row.kind === 'orchestration' ? 'orchestration' : 'thematic', color: row.color ? String(row.color) : null }])),
 };
 const serialized = JSON.stringify(payload).replace(/</g, '\\u003c');
 const zoteroTooltip = zoteroStatus.syncing ? 'Zotero synchronization in progress'

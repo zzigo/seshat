@@ -29,7 +29,7 @@ import { normalizeGraphKeyword, referencesSharingKeyword } from '../lib/graph-di
 import { catalogKeywordFacets, referenceMatchesCatalogFacet } from '../lib/keyword-facets';
 import { mountGhostSearchPod } from '../lib/ghost-search-pod';
 import { mountMaintainLibraryPod } from '../lib/maintain-library-pod';
-import { isOrchestrationTag } from '../lib/library-maintenance';
+import { classifyTagKind, type TagRule } from '../lib/library-maintenance';
 import { mountCommandPalette, type CommandPaletteItem } from '../lib/command-palette';
 
 const forceX=(d3Force3d as any).forceX as (x?:number|((node:any)=>number))=>any;
@@ -45,7 +45,7 @@ type ReferenceRow = {
 };
 type LibraryNode = { id: string; name: string; description?: string; parentId?: string; itemCount: number; access: 'owner' | 'viewer'; sharedByEmail?: string };
 type SmartFolderNode = { id: string; name: string; filters: SmartFolderFilters; createdAt: string; updatedAt: string };
-type WorkspacePayload = { references: ReferenceRow[]; libraries: LibraryNode[]; smartFolders: SmartFolderNode[]; keywordStyles: Record<string,string>; chirpEnabled:boolean; ghostSearchEnabled?:boolean };
+type WorkspacePayload = { references: ReferenceRow[]; libraries: LibraryNode[]; smartFolders: SmartFolderNode[]; keywordStyles: Record<string,string>; tagRules?: Record<string, TagRule>; chirpEnabled:boolean; ghostSearchEnabled?:boolean };
 type ShareTarget = { id: string; type: 'user' | 'group'; label: string; email?: string; emails?: string[]; memberCount?: number };
 type ToolKind = 'analysis' | 'annotation' | 'agent' | 'graph' | 'search' | 'ghost' | 'maintain';
 type Activity = {
@@ -3471,7 +3471,8 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     zoteroTagsWrap.className = 'property-token-wrap';
     (row.tagList || []).forEach((tag) => {
       const token = document.createElement('span');
-      token.className = `property-token ${isOrchestrationTag(tag) ? 'property-token-orch' : 'property-token-zotero'}`;
+      const kind = classifyTagKind(tag, payload.tagRules);
+      token.className = `property-token ${kind === 'orchestration' ? 'property-token-orch' : 'property-token-zotero'}`;
       token.textContent = tag;
       zoteroTagsWrap.appendChild(token);
     });
@@ -3502,6 +3503,11 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     (row.seshatTags || []).forEach((topic) => {
       const token = document.createElement('span');
       token.className = 'property-token property-token-seshat';
+      const customColor = payload.tagRules?.[topic]?.color;
+      if (customColor) {
+        token.style.setProperty('--tag-color', customColor);
+        token.classList.add('has-custom-color');
+      }
       token.textContent = topic;
       if (row.access !== 'viewer') {
         const rm = document.createElement('button');

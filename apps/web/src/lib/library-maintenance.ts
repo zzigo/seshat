@@ -3,8 +3,25 @@ export interface TagStat {
   count: number;
   kind: 'orchestration' | 'thematic';
   layer: 'zotero' | 'seshat';
+  color?: string | null;
   sampleIds: string[];
 }
+
+export interface TagRule {
+  kind: 'orchestration' | 'thematic';
+  color?: string | null;
+}
+
+export const SESHAT_TAG_COLORS = [
+  '#c94a4a',
+  '#d97a2b',
+  '#c9a227',
+  '#2f7d4a',
+  '#2c8795',
+  '#4b6cb7',
+  '#7c5295',
+  '#8a6d5c',
+] as const;
 
 export interface FloatingItemSummary {
   id: string;
@@ -54,4 +71,13 @@ export const normalizeSeshatTopics = (input: unknown): string[] => {
 export const seshatTopicsFromSource = (source: unknown): string[] => {
   const obj = (source && typeof source === 'object' ? source : {}) as Record<string, unknown>;
   return normalizeSeshatTopics(obj.seshatTags ?? []);
+};
+
+export const classifyTagKind = (
+  tag: string,
+  rules?: Map<string, TagRule> | Record<string, TagRule>,
+): 'orchestration' | 'thematic' => {
+  const explicit = rules instanceof Map ? rules.get(tag)?.kind : rules?.[tag]?.kind;
+  if (explicit === 'orchestration' || explicit === 'thematic') return explicit;
+  return isOrchestrationTag(tag) ? 'orchestration' : 'thematic';
 };

@@ -2809,3 +2809,45 @@ html { max-width: 100%; overflow: hidden; }
   font-weight: 500;
 }
 
+.maintain-btn.is-orch {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--gold) 60%, transparent);
+  background: color-mix(in srgb, var(--gold) 15%, transparent);
+}
+
+.maintain-color-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+}
+
+.maintain-color-dot {
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: transform 0.12s ease, opacity 0.12s ease, border-color 0.12s ease;
+}
+
+.maintain-color-dot:hover {
+  opacity: 1;
+  transform: scale(1.2);
+}
+
+.maintain-color-dot.is-active {
+  opacity: 1;
+  border-color: var(--ink);
+  transform: scale(1.18);
+}
+
+.maintain-tag-chip.has-custom-color,
+.property-token-seshat.has-custom-color {
+  background: color-mix(in srgb, var(--tag-color) 20%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tag-color) 55%, transparent);
+  box-shadow: inset 3px 0 0 var(--tag-color);
+}
+

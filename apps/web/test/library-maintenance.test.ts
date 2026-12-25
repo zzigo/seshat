@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { isOrchestrationTag, normalizeSeshatTopics, seshatTopicsFromSource } from '../src/lib/library-maintenance';
+import { classifyTagKind, isOrchestrationTag, normalizeSeshatTopics, seshatTopicsFromSource } from '../src/lib/library-maintenance';
+
+test('explicit tag rules override heuristic classification', () => {
+  const rules = { 'choir.m': { kind: 'orchestration' as const }, 'pno': { kind: 'thematic' as const } };
+  assert.equal(classifyTagKind('choir.m', rules), 'orchestration');
+  assert.equal(classifyTagKind('pno', rules), 'thematic');
+  assert.equal(classifyTagKind('vl.2', rules), 'orchestration');
+});
 
 test('recognizes orchestral instrumentation abbreviations and counts', () => {
   for (const tag of ['pno', 'pno.2', 'vocal.2', 'tenor.3', 'vl.2', 'vc', 'fl', 'perc.4', 'satb', 'orch', 'elec']) {
