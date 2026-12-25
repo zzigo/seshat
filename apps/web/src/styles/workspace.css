@@ -151,8 +151,15 @@ html { max-width: 100%; overflow: hidden; }
 .keyword-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 5px; border: 1px solid transparent; border-radius: 999px; color: var(--muted); background: transparent; font: 9px/1.2 monospace; cursor: pointer; }
 .keyword-chip:hover { color: var(--ink); border-color:color-mix(in srgb,var(--ink) 20%,transparent); }
 .keyword-chip.active { color:var(--ink); border-color:color-mix(in srgb,var(--green) 72%,var(--ink)); background:color-mix(in srgb,var(--green) 8%,transparent); }
-.keyword-chip.is-tag:not(.is-keyword)::before { content: '#'; color: var(--green); opacity: .72; }
-.keyword-chip small { color: var(--muted); font: 8px monospace; }
+.keyword-chip.is-tag:not(.is-keyword):not(.is-orchestration):not(.is-seshat-topic)::before { content: '#'; color: var(--green); opacity: .72; }
+.keyword-section-heading { flex: 1 0 100%; margin: 6px 0 2px; font: 600 8.5px/1 system-ui, -apple-system, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); opacity: .78; }
+.keyword-section-heading:first-child { margin-top: 2px; }
+.keyword-chip.is-orchestration { color: var(--ink); font: 500 9.5px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.keyword-chip.is-orchestration small { color: var(--muted); opacity: .68; font-weight: 400; }
+.keyword-chip.is-seshat-topic { color: var(--ink); font: 500 10px/1.25 system-ui, -apple-system, sans-serif; padding: 2px 7px; border-radius: 4px; background: color-mix(in srgb, var(--green) 11%, transparent); border: 1px solid color-mix(in srgb, var(--green) 28%, transparent); }
+.keyword-chip.is-seshat-topic.has-custom-color { background: color-mix(in srgb, var(--tag-color) 18%, transparent); border-color: color-mix(in srgb, var(--tag-color) 48%, transparent); }
+.keyword-chip.is-seshat-topic .keyword-dot { width: 6px; height: 6px; }
+.keyword-chip small { color: var(--muted); font: 8px monospace; opacity: .72; }
 .keyword-dot, .tree-keyword-dot { flex: 0 0 auto; width: 3px; height: 3px; border-radius: 50%; background: var(--keyword-color); }
 .context-swatch { width: 8px; height: 8px; flex: 0 0 auto; border-radius: 50%; }
 .workspace-properties { min-width: 0; overflow: hidden; border-left: 1px solid var(--hairline); background: var(--chrome); opacity: 0; pointer-events: none; transition: opacity .14s; }

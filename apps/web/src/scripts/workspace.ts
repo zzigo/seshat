@@ -3688,17 +3688,66 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
   ];
   function renderKeywordCloud() {
     if (!keywordCloud) return;
-    const query = normalize(keywordFilter?.value || ''); const facets = catalogKeywordFacets(payload.references);
-    keywordCount && (keywordCount.textContent = String(facets.length)); keywordCloud.replaceChildren();
-    facets.filter(({ label }) => !query || normalize(label).includes(query)).forEach(({ label:keyword,count,fromKeyword,fromTag }) => {
-      const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'keyword-chip'; chip.classList.toggle('active',activeKeyword === keyword);chip.setAttribute('aria-pressed',String(activeKeyword===keyword));
-      chip.classList.toggle('is-tag',fromTag); chip.classList.toggle('is-keyword',fromKeyword); chip.title = `${count} item${count === 1 ? '' : 's'} · ${fromKeyword && fromTag ? 'keyword + tag' : fromTag ? 'tag' : 'keyword'}${fromKeyword ? ' · right-click to edit' : ''}`;
-      const color = payload.keywordStyles[keyword]; if (color) { const dot = document.createElement('i'); dot.className = 'keyword-dot'; dot.style.setProperty('--keyword-color',color); chip.appendChild(dot); }
-      const label = document.createElement('span'); label.textContent = keyword; const total = document.createElement('small'); total.textContent = String(count); chip.append(label,total);
-      chip.addEventListener('click',() => { activeKeyword = activeKeyword === keyword ? null : keyword; refreshTable(); renderTree(search?.value || ''); renderKeywordCloud(); });
-      if (fromKeyword) chip.addEventListener('contextmenu',(event) => openContextMenu(event,keywordMenuItems(keyword)));
-      keywordCloud.appendChild(chip);
-    });
+    const query = normalize(keywordFilter?.value || '');
+    const facets = catalogKeywordFacets(payload.references);
+    keywordCount && (keywordCount.textContent = String(facets.length));
+    keywordCloud.replaceChildren();
+
+    const matching = facets.filter(({ label }) => !query || normalize(label).includes(query));
+    const seshatTopicFacets = matching.filter((f) => f.fromSeshatTopic);
+    const orchFacets = matching.filter((f) => !f.fromSeshatTopic && f.fromTag && classifyTagKind(f.label, payload.tagRules) === 'orchestration');
+    const otherFacets = matching.filter((f) => !f.fromSeshatTopic && !(f.fromTag && classifyTagKind(f.label, payload.tagRules) === 'orchestration'));
+
+    const appendSection = (headingText: string, list: typeof matching, mode: 'seshat' | 'orch' | 'other') => {
+      if (!list.length) return;
+      const heading = document.createElement('div');
+      heading.className = 'keyword-section-heading';
+      heading.textContent = `${headingText} (${list.length})`;
+      keywordCloud.appendChild(heading);
+
+      for (const { label: keyword, count, fromKeyword, fromTag } of list) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'keyword-chip';
+        chip.classList.toggle('active', activeKeyword === keyword);
+        chip.setAttribute('aria-pressed',String(activeKeyword===keyword));
+        chip.classList.toggle('is-tag', fromTag && mode !== 'orch' && mode !== 'seshat');
+        chip.classList.toggle('is-keyword', fromKeyword);
+        chip.classList.toggle('is-orchestration', mode === 'orch');
+        chip.classList.toggle('is-seshat-topic', mode === 'seshat');
+
+        const topicColor = payload.tagRules?.[keyword]?.color || payload.keywordStyles[keyword];
+        if (topicColor) {
+          if (mode === 'seshat') {
+            chip.style.setProperty('--tag-color', topicColor);
+            chip.classList.add('has-custom-color');
+          }
+          const dot = document.createElement('i');
+          dot.className = 'keyword-dot';
+          dot.style.setProperty('--keyword-color', topicColor);
+          chip.appendChild(dot);
+        }
+
+        chip.title = `${count} item${count === 1 ? '' : 's'} · ${mode === 'seshat' ? 'Seshat topic' : mode === 'orch' ? 'Orchestration' : fromTag ? 'tag' : 'keyword'}${fromKeyword ? ' · right-click to edit' : ''}`;
+        const label = document.createElement('span');
+        label.textContent = keyword;
+        const total = document.createElement('small');
+        total.textContent = String(count);
+        chip.append(label, total);
+        chip.addEventListener('click', () => {
+          activeKeyword = activeKeyword === keyword ? null : keyword;
+          refreshTable();
+          renderTree(search?.value || '');
+          renderKeywordCloud();
+        });
+        if (fromKeyword) chip.addEventListener('contextmenu', (event) => openContextMenu(event, keywordMenuItems(keyword)));
+        keywordCloud.appendChild(chip);
+      }
+    };
+
+    appendSection('Seshat Topics', seshatTopicFacets, 'seshat');
+    appendSection('Orchestration', orchFacets, 'orch');
+    appendSection('Keywords', otherFacets, 'other');
   }
 
   const openSmartFolderEditor = (existing?: SmartFolderNode) => {
