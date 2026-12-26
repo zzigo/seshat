@@ -118,7 +118,7 @@ const refRows = (await pool.query(`
     SELECT id, provider, object_key
     FROM catalog_artifacts
     WHERE reference_id = zi.reference_id AND kind = 'original'
-    ORDER BY (provider = 'wasabi') DESC, created_at DESC
+    ORDER BY (provider IN ('wasabi', 'wasabi-linked')) DESC, created_at DESC
     LIMIT 1
   ) a ON true
   WHERE zi.owner_key = $1
@@ -132,27 +132,33 @@ let noMatch = 0;
 for (const row of refRows) {
   const hit = parentToWasabi.get(row.zotero_key);
   if (!hit) { noMatch++; continue; }
-  if (row.provider === 'wasabi' && row.object_key === hit.key) {
+  if ((row.provider === 'wasabi' || row.provider === 'wasabi-linked') && row.object_key === hit.key) {
     alreadyExact++;
     continue;
   }
+  const sha256 = createHash('sha256').update(['wasabi', BUCKET, hit.key, hit.etag || '', hit.size || 0].join('\0')).digest('hex');
   if (!DRY_RUN) {
-    if (row.artifact_id && row.provider === 'wasabi') {
+    if (row.artifact_id && (row.provider === 'wasabi' || row.provider === 'wasabi-linked')) {
       await pool.query(`
         UPDATE catalog_artifacts
-        SET object_key = $2, bucket = $3, mime_type = $4, size_bytes = $5, etag = $6
+        SET object_key = $2, bucket = $3, mime_type = $4, size_bytes = $5, sha256 = $6, etag = $7
         WHERE id = $1
-      `, [row.artifact_id, hit.key, BUCKET, mimeFor(hit.key), hit.size, hit.etag]);
+      `, [row.artifact_id, hit.key, BUCKET, mimeFor(hit.key), hit.size, sha256, hit.etag]);
       updated++;
     } else {
       await pool.query(`
-        INSERT INTO catalog_artifacts (id, reference_id, kind, provider, object_key, bucket, mime_type, size_bytes, etag, created_at)
-        VALUES ($1, $2, 'original', 'wasabi', $3, $4, $5, $6, $7, NOW())
-      `, [randomUUID(), row.reference_id, hit.key, BUCKET, mimeFor(hit.key), hit.size, hit.etag]);
+        INSERT INTO catalog_artifacts (id, reference_id, kind, provider, object_key, bucket, mime_type, size_bytes, sha256, etag, created_at)
+        VALUES ($1, $2, 'original', 'wasabi-linked', $3, $4, $5, $6, $7, $8, NOW())
+      `, [randomUUID(), row.reference_id, hit.key, BUCKET, mimeFor(hit.key), hit.size, sha256, hit.etag]);
       inserted++;
     }
+    await pool.query(`
+      UPDATE catalog_references
+      SET source = jsonb_set(jsonb_set(coalesce(source, '{}'::jsonb), '{wasabiObjectKey}', to_jsonb($3::text), true), '{wasabiStorageRoot}', to_jsonb($4::text), true)
+      WHERE owner_key = $1 AND id = $2
+    `, [OWNER_KEY, row.reference_id, hit.key, ROOT_PREFIX]);
   } else {
-    if (row.artifact_id && row.provider === 'wasabi') updated++;
+    if (row.artifact_id && (row.provider === 'wasabi' || row.provider === 'wasabi-linked')) updated++;
     else inserted++;
   }
 }
