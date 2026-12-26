@@ -22,7 +22,21 @@ for (let attempt = 0; attempt < 180; attempt++) {
 }
 
 try {
-  const result = await runZoteroSync(OWNER_KEY);
+  let result;
+  for (let tryNum = 1; tryNum <= 4; tryNum++) {
+    try {
+      result = await runZoteroSync(OWNER_KEY);
+      break;
+    } catch (err) {
+      const msg = String((err as Error)?.message || err);
+      if ((msg.includes('ZOTERO_CHANGED_DURING_SCAN') || msg.includes('ZOTERO_SYNC_IN_PROGRESS')) && tryNum < 4) {
+        console.log(`Zotero changed during scan (attempt ${tryNum}/4); retrying in 10s...`);
+        await sleep(10_000);
+        continue;
+      }
+      throw err;
+    }
+  }
   await catalog.pool.query(`
     UPDATE catalog_zotero_connections
     SET sync_started_at = NULL, last_error = NULL, idle_sync_checks = 0,
@@ -30,10 +44,10 @@ try {
     WHERE owner_key = $1
   `, [OWNER_KEY]);
   console.log('Zotero sync complete:', JSON.stringify({
-    mode: result.mode,
-    remote: result.remote,
-    pulled: result.pulled,
-    pushed: result.pushed,
+    mode: result!.mode,
+    remote: result!.remote,
+    pulled: result!.pulled,
+    pushed: result!.pushed,
   }));
 } catch (error) {
   const message = String((error as Error)?.message || error).slice(0, 2000);
