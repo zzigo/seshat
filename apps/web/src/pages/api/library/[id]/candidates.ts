@@ -100,12 +100,20 @@ export const GET: APIRoute = async ({ locals, params, url }) => {
       } catch { /* the mapped Zotero path is a hint, not an existing object guarantee */ }
     }
   }
-  for (const expectedDirectory of expectedDirectories) {
-    let token: string | undefined;
-    for (let page = 0; page < 20; page += 1) {
-      const result = await storage.send(new ListObjectsV2Command({ Bucket:bucket, Prefix:expectedDirectory, ContinuationToken:token, MaxKeys:1000 }));
-      objects.push(...(result.Contents || [])); token = result.NextContinuationToken; if (!token) break;
+  const scanDirectories = async (dirs: string[]) => {
+    for (const dir of dirs) {
+      let token: string | undefined;
+      for (let page = 0; page < 20; page += 1) {
+        const result = await storage.send(new ListObjectsV2Command({ Bucket:bucket, Prefix:dir, ContinuationToken:token, MaxKeys:1000 }));
+        objects.push(...(result.Contents || [])); token = result.NextContinuationToken; if (!token) break;
+      }
     }
+  };
+  await scanDirectories(expectedDirectories);
+  if (objects.length === 0 && relativeDirectory.includes('/')) {
+    const parentDir = relativeDirectory.slice(0, relativeDirectory.lastIndexOf('/'));
+    const parentPrefixes = wasabiUnicodePathForms(`${root}/${parentDir}`).map((v) => `${v}/`);
+    await scanDirectories(parentPrefixes);
   }
   const titleTokens = tokens(value.reference.title);
   const creatorTokens = tokens((value.reference.contributors || []).map((person:any) => person.family || person.literal || '').join(' '));
