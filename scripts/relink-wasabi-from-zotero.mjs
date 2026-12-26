@@ -127,6 +127,7 @@ const refRows = (await pool.query(`
 let updated = 0;
 let inserted = 0;
 let alreadyExact = 0;
+let skippedDuplicate = 0;
 let noMatch = 0;
 
 for (const row of refRows) {
@@ -138,30 +139,38 @@ for (const row of refRows) {
   }
   const sha256 = createHash('sha256').update(['wasabi', BUCKET, hit.key, hit.etag || '', hit.size || 0].join('\0')).digest('hex');
   if (!DRY_RUN) {
-    if (row.artifact_id && (row.provider === 'wasabi' || row.provider === 'wasabi-linked')) {
+    try {
+      if (row.artifact_id && (row.provider === 'wasabi' || row.provider === 'wasabi-linked')) {
+        await pool.query(`
+          UPDATE catalog_artifacts
+          SET object_key = $2, bucket = $3, mime_type = $4, size_bytes = $5, sha256 = $6, etag = $7
+          WHERE id = $1
+        `, [row.artifact_id, hit.key, BUCKET, mimeFor(hit.key), hit.size, sha256, hit.etag]);
+        updated++;
+      } else {
+        await pool.query(`
+          INSERT INTO catalog_artifacts (id, reference_id, kind, provider, object_key, bucket, mime_type, size_bytes, sha256, etag, created_at)
+          VALUES ($1, $2, 'original', 'wasabi-linked', $3, $4, $5, $6, $7, $8, NOW())
+        `, [randomUUID(), row.reference_id, hit.key, BUCKET, mimeFor(hit.key), hit.size, sha256, hit.etag]);
+        inserted++;
+      }
       await pool.query(`
-        UPDATE catalog_artifacts
-        SET object_key = $2, bucket = $3, mime_type = $4, size_bytes = $5, sha256 = $6, etag = $7
-        WHERE id = $1
-      `, [row.artifact_id, hit.key, BUCKET, mimeFor(hit.key), hit.size, sha256, hit.etag]);
-      updated++;
-    } else {
-      await pool.query(`
-        INSERT INTO catalog_artifacts (id, reference_id, kind, provider, object_key, bucket, mime_type, size_bytes, sha256, etag, created_at)
-        VALUES ($1, $2, 'original', 'wasabi-linked', $3, $4, $5, $6, $7, $8, NOW())
-      `, [randomUUID(), row.reference_id, hit.key, BUCKET, mimeFor(hit.key), hit.size, sha256, hit.etag]);
-      inserted++;
+        UPDATE catalog_references
+        SET source = jsonb_set(jsonb_set(coalesce(source, '{}'::jsonb), '{wasabiObjectKey}', to_jsonb($3::text), true), '{wasabiStorageRoot}', to_jsonb($4::text), true)
+        WHERE owner_key = $1 AND id = $2
+      `, [OWNER_KEY, row.reference_id, hit.key, ROOT_PREFIX]);
+    } catch (err) {
+      if (String(err?.code) === '23505') {
+        skippedDuplicate++;
+        continue;
+      }
+      throw err;
     }
-    await pool.query(`
-      UPDATE catalog_references
-      SET source = jsonb_set(jsonb_set(coalesce(source, '{}'::jsonb), '{wasabiObjectKey}', to_jsonb($3::text), true), '{wasabiStorageRoot}', to_jsonb($4::text), true)
-      WHERE owner_key = $1 AND id = $2
-    `, [OWNER_KEY, row.reference_id, hit.key, ROOT_PREFIX]);
   } else {
     if (row.artifact_id && (row.provider === 'wasabi' || row.provider === 'wasabi-linked')) updated++;
     else inserted++;
   }
 }
 
-console.log(JSON.stringify({ dryRun: DRY_RUN, totalRefs: refRows.length, alreadyExact, updated, inserted, noMatch }, null, 2));
+console.log(JSON.stringify({ dryRun: DRY_RUN, totalRefs: refRows.length, alreadyExact, updated, inserted, skippedDuplicate, noMatch }, null, 2));
 await pool.end();
