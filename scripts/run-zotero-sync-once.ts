@@ -2,7 +2,6 @@ import { getCatalog } from '../apps/web/src/lib/catalog.ts';
 import { runZoteroSync } from '../apps/web/src/lib/zotero-sync.ts';
 
 const OWNER_KEY = process.env.SESHAT_OWNER_KEY || 'b08c56bec8ed3d609c76a043e8dc2def';
-const MODE = (process.argv[2] === 'bidirectional' || process.argv[2] === 'push') ? process.argv[2] : 'pull';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const catalog = getCatalog();
@@ -23,7 +22,7 @@ for (let attempt = 0; attempt < 180; attempt++) {
 }
 
 try {
-  const result = await runZoteroSync(OWNER_KEY, MODE);
+  const result = await runZoteroSync(OWNER_KEY);
   await catalog.pool.query(`
     UPDATE catalog_zotero_connections
     SET sync_started_at = NULL, last_error = NULL, idle_sync_checks = 0,

@@ -21,7 +21,7 @@ rclone sync "$LOCAL_LIBROS" "$WASABI_DEST" \
 
 if [[ " $* " != *" --dry-run "* ]]; then
   echo "==> [2/3] Pulling latest Zotero changes into Seshat (waiting until sync finishes)..."
-  ssh hetzner 'bash -lc "cd /opt/packages/seshat && npx tsx --env-file=.env scripts/run-zotero-sync-once.ts pull"'
+  ssh hetzner 'bash -lc "cd /opt/packages/seshat && npx tsx --env-file=.env scripts/run-zotero-sync-once.ts"'
 
   echo "==> [3/3] Relinking Seshat catalog_artifacts to live Wasabi keys via Zotero linked_file paths..."
   ssh hetzner 'bash -lc "cd /opt/packages/seshat && node --env-file=.env scripts/relink-wasabi-from-zotero.mjs"'
