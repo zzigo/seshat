@@ -35,12 +35,12 @@ const typeForZotero = (type: string): string => ({
   inbook: 'bookSection', incollection: 'bookSection', inproceedings: 'conferencePaper', manual: 'document',
   mastersthesis: 'thesis', phdthesis: 'thesis', proceedings: 'conferencePaper', techreport: 'report',
   unpublished: 'manuscript', audio: 'audioRecording', music: 'audioRecording', recording: 'audioRecording',
-  performance: 'presentation', score: 'musicScore', misc: 'document',
+  performance: 'presentation', score: 'document', misc: 'document',
 }[type] || 'document');
 
 const creatorType = (role: string, itemType: string): string => {
   if (role === 'editor' || role === 'translator') return role;
-  if (role === 'composer' && ['audioRecording', 'musicScore'].includes(itemType)) return 'composer';
+  if (role === 'composer' && itemType === 'audioRecording') return 'composer';
   if (role === 'performer' && itemType === 'audioRecording') return 'performer';
   return 'author';
 };

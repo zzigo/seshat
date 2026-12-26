@@ -78,6 +78,10 @@ function citeKeyFromExtra(extra?: string): string | undefined {
   return extra?.match(/^Citation Key:\s*(\S+)\s*$/im)?.[1];
 }
 
+function isMusicalScoreExtra(extra?: string): boolean {
+  return Boolean(extra && /^type:\s*(?:musical_score|score)\s*$/im.test(extra));
+}
+
 export function mapZoteroAttachment(
   item: ZoteroApiItem,
   now: string,
@@ -124,7 +128,7 @@ export function mapZoteroItem(input: {
   return {
     id: `zotero:${libraryType}:${libraryId}:${item.key}`,
     citeKey,
-    type: TYPE_MAP[data.itemType || ''] || 'misc',
+    type: isMusicalScoreExtra(data.extra) ? 'score' : (TYPE_MAP[data.itemType || ''] || 'misc'),
     title: data.title?.trim() || '',
     contributors,
     issued,
