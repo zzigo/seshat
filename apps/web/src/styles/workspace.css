@@ -2858,3 +2858,50 @@ html { max-width: 100%; overflow: hidden; }
   box-shadow: inset 3px 0 0 var(--tag-color);
 }
 
+.maintain-orphan-item {
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.maintain-orphan-item .maintain-row {
+  border-bottom: 0;
+}
+
+.maintain-orphan-title {
+  font: 500 13px/1.3 Georgia, serif;
+  color: var(--ink);
+}
+
+.maintain-orphan-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+  padding: 8px 10px 12px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  background: var(--chrome);
+}
+
+.maintain-orphan-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.maintain-orphan-form input,
+.maintain-orphan-form select {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11.5px;
+}
+
+.maintain-orphan-form button[type="submit"] {
+  align-self: end;
+  height: 26px;
+}
+

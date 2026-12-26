@@ -64,15 +64,18 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
   const tabButtons = {
     tags: document.createElement('button'),
     floating: document.createElement('button'),
+    orphans: document.createElement('button'),
     sync: document.createElement('button'),
   };
   tabButtons.tags.type = 'button';
   tabButtons.tags.textContent = 'Tags & Taxonomy';
   tabButtons.floating.type = 'button';
   tabButtons.floating.textContent = 'Floating Items';
+  tabButtons.orphans.type = 'button';
+  tabButtons.orphans.textContent = 'Orphan Attachments';
   tabButtons.sync.type = 'button';
   tabButtons.sync.textContent = 'Zotero Shield';
-  tabsNav.append(tabButtons.tags, tabButtons.floating, tabButtons.sync);
+  tabsNav.append(tabButtons.tags, tabButtons.floating, tabButtons.orphans, tabButtons.sync);
   header.append(tabsNav);
 
   const statusBar = document.createElement('div');
@@ -84,8 +87,11 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
 
   element.replaceChildren(header, statusBar, body);
 
-  let activeTab: 'tags' | 'floating' | 'sync' = 'tags';
+  let activeTab: 'tags' | 'floating' | 'orphans' | 'sync' = 'tags';
   let data: MaintenanceOverview | null = null;
+  type ZoteroOrphan = { key: string; version: number; title: string; filename: string; path: string; linkMode: string; contentType: string; collections: string[] };
+  let zoteroOrphans: ZoteroOrphan[] | null = null;
+  let orphansLoading = false;
   let tagScope: 'all' | 'orchestration' | 'zotero-thematic' | 'seshat' = 'zotero-thematic';
   let tagSearch = '';
   let floatingSearch = '';
@@ -488,8 +494,176 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
     body.replaceChildren(card);
   };
 
+  const loadOrphans = async () => {
+    if (orphansLoading) return;
+    orphansLoading = true;
+    setStatus('Scanning Zotero Web API for standalone attachments without parents…');
+    body.replaceChildren();
+    const loading = document.createElement('div');
+    loading.className = 'maintain-empty';
+    loading.textContent = 'Scanning Zotero top-level attachments (may take ~30–60s on large libraries)…';
+    body.append(loading);
+    try {
+      const res = await fetch('/api/library/maintenance/orphans', { cache: 'no-store' });
+      const payload = await res.json().catch(() => null) as { orphans?: ZoteroOrphan[]; error?: string } | null;
+      if (!res.ok || !payload?.orphans) throw new Error(payload?.error || 'Could not scan Zotero orphans');
+      zoteroOrphans = payload.orphans;
+      tabButtons.orphans.textContent = `Orphan Attachments (${zoteroOrphans.length})`;
+      setStatus(`Found ${zoteroOrphans.length} standalone Zotero attachments without parents.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Orphan scan failed', true);
+      zoteroOrphans = [];
+    } finally {
+      orphansLoading = false;
+      if (activeTab === 'orphans') renderOrphansTab();
+    }
+  };
+
+  const renderOrphansTab = () => {
+    if (zoteroOrphans === null) {
+      void loadOrphans();
+      return;
+    }
+    const bar = document.createElement('div');
+    bar.className = 'maintain-bulk-bar';
+    const summary = document.createElement('span');
+    summary.textContent = `${zoteroOrphans.length} standalone Zotero attachment${zoteroOrphans.length === 1 ? '' : 's'} without parent`;
+    const rescanBtn = document.createElement('button');
+    rescanBtn.type = 'button';
+    rescanBtn.className = 'maintain-btn';
+    rescanBtn.textContent = 'Rescan Zotero';
+    rescanBtn.addEventListener('click', () => { zoteroOrphans = null; void loadOrphans(); });
+    bar.append(summary, rescanBtn);
+
+    const listEl = document.createElement('div');
+    listEl.className = 'maintain-list';
+    if (!zoteroOrphans.length) {
+      const empty = document.createElement('div');
+      empty.className = 'maintain-empty';
+      empty.textContent = 'No standalone parentless attachments found in Zotero.';
+      listEl.append(empty);
+    } else {
+      for (const item of zoteroOrphans) {
+        const row = document.createElement('div');
+        row.className = 'maintain-orphan-item';
+
+        const top = document.createElement('div');
+        top.className = 'maintain-row maintain-floating-row';
+        const info = document.createElement('div');
+        info.className = 'maintain-floating-info';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'maintain-orphan-title';
+        titleEl.textContent = item.title || item.filename || item.key;
+        const metaEl = document.createElement('div');
+        metaEl.className = 'maintain-row-meta';
+        metaEl.textContent = `${item.key} · ${item.linkMode} · ${item.path || item.filename}`;
+        info.append(titleEl, metaEl);
+
+        const inferBtn = document.createElement('button');
+        inferBtn.type = 'button';
+        inferBtn.className = 'maintain-btn is-accent';
+        inferBtn.textContent = 'Create parent…';
+
+        top.append(info, inferBtn);
+        row.append(top);
+
+        const formHost = document.createElement('div');
+        row.append(formHost);
+
+        inferBtn.addEventListener('click', async () => {
+          if (formHost.childElementCount) { formHost.replaceChildren(); return; }
+          inferBtn.disabled = true;
+          inferBtn.textContent = 'inferring…';
+          try {
+            const res = await fetch('/api/library/maintenance/orphans', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'infer', title: item.title, filename: item.filename, path: item.path }),
+            });
+            const payload = await res.json().catch(() => null) as { draft?: Record<string, string>; error?: string } | null;
+            const d = payload?.draft || { itemType: 'book', title: item.title, author: '', date: '', publisher: '', place: '', ISBN: '', language: '' };
+            const form = document.createElement('form');
+            form.className = 'maintain-orphan-form';
+            const field = (name: string, label: string, val: string, isSelect = false) => {
+              const wrap = document.createElement('label');
+              const span = document.createElement('span');
+              span.textContent = label;
+              if (isSelect) {
+                const sel = document.createElement('select');
+                sel.name = name;
+                for (const opt of ['book', 'journalArticle', 'thesis', 'conferencePaper', 'document', 'bookSection']) {
+                  const o = document.createElement('option'); o.value = opt; o.textContent = opt; if (opt === val) o.selected = true; sel.append(o);
+                }
+                wrap.append(span, sel);
+              } else {
+                const inp = document.createElement('input');
+                inp.name = name; inp.value = val || '';
+                wrap.append(span, inp);
+              }
+              return wrap;
+            };
+            form.append(
+              field('itemType', 'Type', d.itemType || 'book', true),
+              field('title', 'Title', d.title || item.title),
+              field('author', 'Author(s) (semicolon-separated)', d.author || ''),
+              field('date', 'Year', d.date || ''),
+              field('publisher', 'Publisher', d.publisher || ''),
+              field('place', 'Place', d.place || ''),
+              field('ISBN', 'ISBN', d.ISBN || ''),
+              field('language', 'Language', d.language || ''),
+            );
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'submit';
+            saveBtn.className = 'maintain-btn is-accent';
+            saveBtn.textContent = 'Create & Link in Zotero';
+            form.append(saveBtn);
+
+            form.addEventListener('submit', async (ev) => {
+              ev.preventDefault();
+              saveBtn.disabled = true;
+              saveBtn.textContent = 'creating…';
+              const fd = new FormData(form);
+              const parent = Object.fromEntries(fd.entries());
+              const createRes = await fetch('/api/library/maintenance/orphans', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'create-parent',
+                  attachmentKey: item.key,
+                  attachmentVersion: item.version,
+                  collections: item.collections,
+                  parent,
+                }),
+              });
+              const result = await createRes.json().catch(() => ({})) as { parentKey?: string; error?: string };
+              if (!createRes.ok) {
+                setStatus(result.error || 'Could not create parent', true);
+                saveBtn.disabled = false;
+                saveBtn.textContent = 'Create & Link in Zotero';
+                return;
+              }
+              setStatus(`Created parent ${result.parentKey} and linked ${item.key} (linkMode untouched).`);
+              zoteroOrphans = (zoteroOrphans || []).filter((o) => o.key !== item.key);
+              tabButtons.orphans.textContent = `Orphan Attachments (${zoteroOrphans.length})`;
+              row.remove();
+            });
+
+            formHost.replaceChildren(form);
+          } finally {
+            inferBtn.disabled = false;
+            inferBtn.textContent = 'Create parent…';
+          }
+        });
+
+        listEl.append(row);
+      }
+    }
+    body.replaceChildren(bar, listEl);
+  };
+
   const renderCurrentTab = () => {
     syncTabs();
+    if (activeTab === 'orphans') { renderOrphansTab(); return; }
     if (!data) return;
     if (activeTab === 'tags') renderTagsTab();
     else if (activeTab === 'floating') renderFloatingTab();
@@ -513,6 +687,7 @@ export const mountMaintainLibraryPod = (options: MountMaintainLibraryPodOptions)
 
   tabButtons.tags.addEventListener('click', () => { activeTab = 'tags'; renderCurrentTab(); });
   tabButtons.floating.addEventListener('click', () => { activeTab = 'floating'; renderCurrentTab(); });
+  tabButtons.orphans.addEventListener('click', () => { activeTab = 'orphans'; renderCurrentTab(); });
   tabButtons.sync.addEventListener('click', () => { activeTab = 'sync'; renderCurrentTab(); });
   refreshBtn.addEventListener('click', () => void loadOverview());
 
