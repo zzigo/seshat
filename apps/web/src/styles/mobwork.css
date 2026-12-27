@@ -14,3 +14,36 @@ html:has(.mobwork-body),html:has(.mobwork-body) body{width:100%;height:100%;max-
 .mobwork-collections{inset:auto 0 0;width:100%;max-width:720px;height:min(76dvh,720px);max-height:none;margin:0 auto;padding:0;border:0;border-radius:18px 18px 0 0;color:var(--ink);background:var(--paper);box-shadow:0 -16px 60px rgba(0,0,0,.23)}.mobwork-collections::backdrop{background:rgba(10,15,12,.35);backdrop-filter:blur(2px)}.mobwork-collections>section{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}.mobwork-collections header{min-height:50px;display:flex;align-items:center;justify-content:space-between;padding:5px 13px;border-bottom:1px solid color-mix(in srgb,var(--muted) 22%,transparent)}.mobwork-collections header small,.mobwork-collections header strong{display:block}.mobwork-collections header small{color:var(--green);font-size:8px;text-transform:uppercase}.mobwork-collections header strong{margin-top:2px;font:21px Georgia,serif}.mobwork-collections header button{width:38px;height:38px;border:0;color:var(--muted);background:transparent;font-size:23px}.mobwork-collection-list{min-height:0;overflow:auto;padding:4px 0 calc(12px + env(safe-area-inset-bottom));overscroll-behavior:contain}.mobwork-collection-list button{width:100%;height:46px;display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;padding:0 15px 0 calc(15px + var(--depth,0)*14px);border:0;border-bottom:1px solid color-mix(in srgb,var(--muted) 12%,transparent);color:var(--ink);background:transparent;text-align:left}.mobwork-collection-list button:active{background:color-mix(in srgb,var(--green) 10%,transparent)}.mobwork-collection-list i{width:10px;height:8px;border:1px solid var(--gold);border-top-width:3px}.mobwork-collection-list span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:14px Georgia,serif}.mobwork-collection-list small{color:var(--muted);font-size:8px}
 @media(min-width:760px){.mobwork-app{width:min(620px,100%);margin:0 auto;border-inline:1px solid color-mix(in srgb,var(--muted) 20%,transparent)}.mobwork-collections{inset:0 0 0 auto;width:min(420px,90vw);height:100dvh;margin:0;border-radius:0}}
 @media(orientation:landscape) and (max-height:520px){.mobwork-head{min-height:42px;padding-bottom:5px}.mobwork-search{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding-block:5px}.mobwork-views{max-width:230px}.mobwork-nav{min-height:42px}.mobwork-nav svg{width:18px;height:18px}}
+
+/* === Mobwork Gallery & Gestural Theme Folder Cards === */
+.mobwork-result-tools{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.mobwork-layout-switch{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:6px;background:color-mix(in srgb,var(--muted) 12%,transparent)}
+.mobwork-layout-switch button{width:26px;height:22px;display:grid;place-items:center;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted)}
+.mobwork-layout-switch button svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.mobwork-layout-switch button[aria-pressed="true"]{background:var(--paper);color:var(--green);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+
+.mobwork-quick-folders{display:flex;gap:8px;padding:3px 2px 4px;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.mobwork-quick-folders button{--folder:#788b7f;flex:0 0 auto;min-width:104px;max-width:152px;height:56px;display:grid;grid-template-rows:auto 1fr;align-content:space-between;justify-items:start;gap:4px;padding:8px 11px;border:1px solid color-mix(in srgb,var(--folder) 28%,transparent);border-radius:10px;color:color-mix(in srgb,var(--folder) 75%,var(--ink));background:color-mix(in srgb,var(--folder) 12%,var(--paper));scroll-snap-align:start;text-align:left;transition:transform .12s ease,background .12s ease}
+.mobwork-quick-folders button:active{transform:scale(.96)}
+.mobwork-quick-folders button.is-active{border-color:var(--green);background:color-mix(in srgb,var(--green) 18%,var(--paper));color:var(--ink);box-shadow:0 2px 8px color-mix(in srgb,var(--green) 18%,transparent)}
+.mobwork-quick-folders .mobwork-folder-top{width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.mobwork-quick-folders .mobwork-folder-count{font:9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;opacity:.7}
+.mobwork-quick-folders span.mobwork-folder-name{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 12px/1.15 Georgia,serif;letter-spacing:0}
+
+.mobwork-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px;padding:12px 12px 24px}
+.mobwork-gallery[hidden]{display:none}
+@media(min-width:520px){.mobwork-gallery{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.mobwork-card{display:flex;flex-direction:column;gap:6px;padding:0;border:0;background:transparent;color:var(--ink);text-align:left}
+.mobwork-card:active{opacity:.82}
+.mobwork-card-cover{position:relative;display:block;width:100%;aspect-ratio:2/3;border-radius:6px;overflow:hidden;background:var(--cover-bg,#2c3e50);color:var(--cover-fg,#f4efe6);box-shadow:0 4px 12px rgba(0,0,0,.16)}
+.mobwork-card-fb{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:10px 9px;border-left:3px solid var(--cover-accent,#c9a66b)}
+.mobwork-card-cover.has-cover .mobwork-card-fb{opacity:0}
+.mobwork-card-fb small{font:8.5px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;text-transform:uppercase;letter-spacing:.05em;opacity:.78;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mobwork-card-fb strong{font:12.5px/1.25 Georgia,serif;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.mobwork-card-fb em{font:normal 9px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cover-accent,#c9a66b)}
+.mobwork-card-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.mobwork-card-badge{position:absolute;top:6px;right:6px;padding:2px 5px;border-radius:3px;background:rgba(12,16,14,.72);color:#f4efe6;font:8px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.05em}
+.mobwork-card-progress{position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,var(--green) var(--progress,0%),rgba(0,0,0,.25) var(--progress,0%))}
+.mobwork-card-meta{min-width:0;display:flex;flex-direction:column;gap:2px}
+.mobwork-card-meta strong{font:12.5px/1.22 Georgia,serif;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mobwork-card-meta small{font:9px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

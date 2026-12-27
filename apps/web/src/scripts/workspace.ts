@@ -2,6 +2,7 @@ import { currentPhoneResourceProfile } from '../lib/client-resources';
 import { adjacentPdfPage } from '../lib/pdf-navigation';
 import { createDockview, type DockviewApi, type IContentRenderer, type ITabRenderer } from 'dockview-core';
 import { createVirtualCatalogTable, type VirtualCatalogColumn, type VirtualCatalogTableHandle } from '../lib/catalog-table';
+import { createCatalogGallery, type CatalogGalleryHandle } from '../lib/catalog-gallery';
 import { BIBLATEX_ENTRY_TYPE_OPTIONS, BIBLATEX_ENTRY_TYPE_VALUES, BIBLATEX_FIELD_KEYS, BIBLATEX_FIELD_OPTIONS, CONTRIBUTOR_ROLES, biblatexEntryTypeFor, biblatexFieldsFor, contributorSummary, fixAllCapsCase, normalizeBibliographicType, normalizeContributor, normalizeContributors, normalizeSmartFolderFilters, parsePublicationYear, potentialDuplicateFingerprint, referenceMatchesSmartFolder, smartFolderHasFilters, type Contributor, type SmartFolderFilters } from '@seshat/core';
 import { mountAnnotationWorkspace } from './annotations';
 import { mountWorkspacesPanel, type SavedWorkspace } from '../lib/workspaces-manager';
@@ -174,6 +175,9 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
 
   let api: DockviewApi;
   let catalogTable: VirtualCatalogTableHandle<ReferenceRow> | null = null;
+  let catalogGallery: CatalogGalleryHandle<ReferenceRow> | null = null;
+  let catalogViewMode: 'list' | 'gallery' = (localStorage.getItem('seshat.catalog.view.v1') === 'gallery') ? 'gallery' : 'list';
+  let syncCatalogViewMode: (() => void) | null = null;
   let syncCatalogContextColumns: (() => void) | null = null;
   let catalogQuery = '';
   let catalogFilterStatus: HTMLElement | null = null;
@@ -301,6 +305,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     refreshInboxAudit();
     visibleCatalogRows = computeFilteredRows();
     catalogTable?.loadData(visibleCatalogRows);
+    if (catalogViewMode === 'gallery') catalogGallery?.setItems(visibleCatalogRows, true);
     syncCatalogContextColumns?.();
     if (catalogFilterStatus) {
       const groups=activeVirtualFolder==='duplicates'?duplicateSnapshot().groups.length:0;
@@ -1071,8 +1076,83 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     const filter = document.createElement('input'); filter.type = 'search'; filter.autocomplete = 'off'; filter.value = catalogQuery;
     filter.placeholder = 'Filter catalog…'; filter.setAttribute('aria-label', 'Live filter catalog');
     catalogFilterStatus = document.createElement('span');
+
+    const viewSwitch = document.createElement('div');
+    viewSwitch.className = 'catalog-view-switch';
+    viewSwitch.setAttribute('role', 'group');
+    viewSwitch.setAttribute('aria-label', 'Catalog view');
+    const listViewBtn = document.createElement('button');
+    listViewBtn.type = 'button';
+    listViewBtn.className = 'pod-icon-btn';
+    listViewBtn.title = 'Table view';
+    listViewBtn.setAttribute('aria-label', 'Table view');
+    listViewBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
+    const galleryViewBtn = document.createElement('button');
+    galleryViewBtn.type = 'button';
+    galleryViewBtn.className = 'pod-icon-btn';
+    galleryViewBtn.title = 'Cover gallery view (48 per page)';
+    galleryViewBtn.setAttribute('aria-label', 'Cover gallery view');
+    galleryViewBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="8" rx="1"/><rect x="14" y="3" width="7" height="8" rx="1"/><rect x="3" y="13" width="7" height="8" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/></svg>';
+    viewSwitch.append(listViewBtn, galleryViewBtn);
+
     const tableHost = document.createElement('div'); tableHost.className = 'catalog-table-host';
-    filterBar.append(filter, catalogFilterStatus); element.append(filterBar, tableHost);
+    const galleryHost = document.createElement('div'); galleryHost.className = 'catalog-gallery-host'; galleryHost.hidden = true;
+    filterBar.append(filter, catalogFilterStatus, viewSwitch); element.append(filterBar, tableHost, galleryHost);
+
+    catalogGallery = createCatalogGallery<ReferenceRow>({
+      host: galleryHost,
+      pageSize: 48,
+      isSelected: (id) => selectedReferences.has(id),
+      onSelect: (row, event) => {
+        if (event.metaKey || event.ctrlKey) {
+          if (selectedReferences.has(row.id)) selectedReferences.delete(row.id);
+          else selectedReferences.add(row.id);
+        } else {
+          selectedReferences.clear();
+          selectedReferences.add(row.id);
+        }
+        activeReference = row.id;
+        renderProperties(row.id);
+        syncTreeSelection();
+        catalogGallery?.syncSelection();
+        setSaveState(`${selectedReferences.size} selected`);
+      },
+      onOpen: (row, event) => {
+        controller.openDocument(row.id, event.altKey);
+      },
+      onContextMenu: (row, event) => {
+        event.preventDefault();
+        if (!selectedReferences.has(row.id)) {
+          selectedReferences.clear();
+          selectedReferences.add(row.id);
+          activeReference = row.id;
+          catalogGallery?.syncSelection();
+        }
+        const ids = selectedIds();
+        if (ids.length) openContextMenu(event, referenceMenuItems(ids));
+      },
+    });
+
+    syncCatalogViewMode = () => {
+      const isGallery = catalogViewMode === 'gallery';
+      tableHost.hidden = isGallery;
+      galleryHost.hidden = !isGallery;
+      listViewBtn.classList.toggle('is-active', !isGallery);
+      galleryViewBtn.classList.toggle('is-active', isGallery);
+      listViewBtn.setAttribute('aria-pressed', String(!isGallery));
+      galleryViewBtn.setAttribute('aria-pressed', String(isGallery));
+      if (isGallery) catalogGallery?.setItems(visibleCatalogRows, false);
+    };
+
+    const setCatalogView = (next: 'list' | 'gallery') => {
+      if (catalogViewMode === next) return;
+      catalogViewMode = next;
+      localStorage.setItem('seshat.catalog.view.v1', next);
+      syncCatalogViewMode?.();
+    };
+    listViewBtn.addEventListener('click', () => setCatalogView('list'));
+    galleryViewBtn.addEventListener('click', () => setCatalogView('gallery'));
+
     let filterTimer = 0;
     filter.addEventListener('input', () => {
       catalogQuery = filter.value;
@@ -1082,6 +1162,9 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
 
     cleanupCatalogThemeListener = () => {
       window.clearTimeout(filterTimer);
+      catalogGallery?.destroy();
+      catalogGallery = null;
+      syncCatalogViewMode = null;
       cleanupCatalogThemeListener = null;
     };
 
@@ -1277,6 +1360,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     });
 
     catalogTable.loadData(filteredRows());
+    syncCatalogViewMode?.();
     syncCatalogContextColumns = () => {
       catalogTable?.setVisibleColumns(effectiveVisibleColumns());
     };
@@ -1512,19 +1596,28 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       toolbar.appendChild(searchButton);readerSearchDisposers.set(element,mountReaderSearch(element,searchButton));
     }
 
-    const readButton=document.createElement('button');readButton.type='button';readButton.className='read-aloud-button';readButton.textContent='Read';const stopReadButton=document.createElement('button');stopReadButton.type='button';stopReadButton.className='read-aloud-stop';stopReadButton.textContent='Stop';stopReadButton.hidden=true;readAloudDisposers.get(element)?.();readAloudDisposers.set(element,readAloud.attach({referenceId:reference.id,language:reference.language||navigator.language,container:element,button:readButton,stopButton:stopReadButton,report:setSaveState,chirpEnabled:payload.chirpEnabled}));toolbar.append(readButton,stopReadButton);
-    if(reference.hasKokoroNarration||reference.hasChirpNarration){const provider=reference.hasKokoroNarration?'kokoro':'chirp';const rendered=document.createElement('button');rendered.type='button';rendered.className='rendered-narration-button';rendered.textContent='▶ OGG';rendered.title=`Play rendered ${provider} narration`;rendered.addEventListener('click',()=>element.dispatchEvent(new CustomEvent('seshat:play-rendered',{detail:{provider}})));toolbar.appendChild(rendered);}
+    const readButton=document.createElement('button');readButton.type='button';readButton.className='read-aloud-button pod-icon-btn';readButton.dataset.iconButton='true';readButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';readButton.setAttribute('aria-label','Read aloud');const stopReadButton=document.createElement('button');stopReadButton.type='button';stopReadButton.className='read-aloud-stop pod-icon-btn';stopReadButton.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>';stopReadButton.title='Stop reading';stopReadButton.setAttribute('aria-label','Stop reading');stopReadButton.hidden=true;readAloudDisposers.get(element)?.();readAloudDisposers.set(element,readAloud.attach({referenceId:reference.id,language:reference.language||navigator.language,container:element,button:readButton,stopButton:stopReadButton,report:setSaveState,chirpEnabled:payload.chirpEnabled}));toolbar.append(readButton,stopReadButton);
+    if(reference.hasKokoroNarration||reference.hasChirpNarration){const provider=reference.hasKokoroNarration?'kokoro':'chirp';const rendered=document.createElement('button');rendered.type='button';rendered.className='rendered-narration-button pod-icon-btn';rendered.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>';rendered.title=`Play rendered ${provider} audio narration`;rendered.setAttribute('aria-label',rendered.title);rendered.addEventListener('click',()=>element.dispatchEvent(new CustomEvent('seshat:play-rendered',{detail:{provider}})));toolbar.appendChild(rendered);}
 
-    const actions: Array<[string, string]> = [['text','Text'],['graph','Graph'],['structure','Structure'],['analysis','Analysis'],['annotation','Annotate']];
-    for (const [kind, title] of actions) {
+    const actions: Array<[string, string, string]> = [
+      ['text','Extracted text','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></svg>'],
+      ['graph','Knowledge graph','<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.2 7.2 15.6 7.1M7.3 8.2 10.7 15.8M16.7 9.2 13.3 15.8"/></svg>'],
+      ['structure','Document structure','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M8 12h12M8 18h12M4 12h1M4 18h1"/></svg>'],
+      ['analysis','Analysis','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg>'],
+      ['annotation','Annotations','<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>'],
+    ];
+    for (const [kind, title, svg] of actions) {
       const button = document.createElement('button');
-      button.type = 'button'; button.textContent = title;
+      button.type = 'button'; button.className = 'pod-icon-btn'; button.innerHTML = svg; button.title = title; button.setAttribute('aria-label', title);
       button.addEventListener('click', () => kind === 'text' || kind === 'structure'
         ? controller.openDerivative(reference.id, kind) : controller.openTool(kind as ToolKind, reference.id));
       toolbar.appendChild(button);
     }
     const original = document.createElement('a');
-    original.href = `/api/library/${reference.id}/original`; original.target = '_blank'; original.textContent = 'Original ↗';
+    original.className = 'pod-icon-btn';
+    original.href = `/api/library/${reference.id}/original`; original.target = '_blank';
+    original.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7M10 14 21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>';
+    original.title = 'Open original file in new tab'; original.setAttribute('aria-label', original.title);
     toolbar.appendChild(original);
 
     // Phone document close returns to the collection sidebar.

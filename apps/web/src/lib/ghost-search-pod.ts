@@ -16,7 +16,22 @@ export interface MountGhostSearchPodOptions {
 }
 
 type ViewMode = 'gallery' | 'list';
+type SortMode = 'relevance' | 'year-desc' | 'year-asc' | 'popularity' | 'size-desc' | 'title-asc';
 const VIEW_STORAGE_KEY = 'seshat.ghost.view.v1';
+const SORT_STORAGE_KEY = 'seshat.ghost.sort.v1';
+const SORT_MODES: Array<{ id: SortMode; label: string; title: string }> = [
+  { id: 'relevance', label: '↕ Relevance', title: 'Sort order: Relevance (click to cycle)' },
+  { id: 'year-desc', label: '↕ Year ↓', title: 'Sort order: Newest publication year first (click to cycle)' },
+  { id: 'year-asc', label: '↕ Year ↑', title: 'Sort order: Oldest publication year first (click to cycle)' },
+  { id: 'popularity', label: '↕ Popularity', title: 'Sort order: Most editions / mirrors & availability (click to cycle)' },
+  { id: 'size-desc', label: '↕ Size ↓', title: 'Sort order: Largest file size first (click to cycle)' },
+  { id: 'title-asc', label: '↕ Title A–Z', title: 'Sort order: Title A–Z (click to cycle)' },
+];
+
+const parseHitYear = (year: string): number | null => {
+  const m = String(year || '').match(/\b(1[4-9]\d{2}|20[0-3]\d)\b/);
+  return m ? Number(m[1]) : null;
+};
 
 const COVER_PALETTES = [
   { bg: '#2c3e50', fg: '#f4efe6', accent: '#c9a66b' },
@@ -158,6 +173,10 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
   const controlsRight = document.createElement('div');
   controlsRight.className = 'ghost-pod-controls';
 
+  const sortBtn = document.createElement('button');
+  sortBtn.type = 'button';
+  sortBtn.className = 'ghost-sort-btn';
+
   const viewToggle = document.createElement('div');
   viewToggle.className = 'ghost-view-toggle';
   viewToggle.setAttribute('role', 'group');
@@ -187,7 +206,7 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
   nextBtn.disabled = true;
   pager.append(prevBtn, nextBtn);
 
-  controlsRight.append(viewToggle, pager);
+  controlsRight.append(sortBtn, viewToggle, pager);
   statusBar.append(statusText, controlsRight);
 
   const resultsEl = document.createElement('div');
@@ -196,6 +215,16 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
   element.replaceChildren(header, statusBar, resultsEl);
 
   let viewMode: ViewMode = window.localStorage.getItem(VIEW_STORAGE_KEY) === 'list' ? 'list' : 'gallery';
+  const savedSort = window.localStorage.getItem(SORT_STORAGE_KEY) as SortMode | null;
+  let sortMode: SortMode = SORT_MODES.some((m) => m.id === savedSort) ? savedSort! : 'relevance';
+  const syncSortButton = () => {
+    const meta = SORT_MODES.find((m) => m.id === sortMode) || SORT_MODES[0];
+    sortBtn.textContent = meta.label;
+    sortBtn.title = meta.title;
+    sortBtn.setAttribute('aria-label', meta.title);
+    sortBtn.classList.toggle('is-active', sortMode !== 'relevance');
+  };
+  syncSortButton();
   let currentOffset = 0;
   let lastResponse: GhostSearchResponse | null = null;
   let activeController: AbortController | null = null;
@@ -544,6 +573,46 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
     return card;
   };
 
+  const sortHits = (hits: GhostSearchHit[]): GhostSearchHit[] => {
+    if (sortMode === 'relevance') return hits;
+    const list = [...hits];
+    if (sortMode === 'year-desc') {
+      return list.sort((a, b) => {
+        const ya = parseHitYear(a.year); const yb = parseHitYear(b.year);
+        if (ya === null && yb === null) return 0;
+        if (ya === null) return 1;
+        if (yb === null) return -1;
+        return yb - ya;
+      });
+    }
+    if (sortMode === 'year-asc') {
+      return list.sort((a, b) => {
+        const ya = parseHitYear(a.year); const yb = parseHitYear(b.year);
+        if (ya === null && yb === null) return 0;
+        if (ya === null) return 1;
+        if (yb === null) return -1;
+        return ya - yb;
+      });
+    }
+    if (sortMode === 'size-desc') {
+      return list.sort((a, b) => (Number(b.filesize || 0) - Number(a.filesize || 0)));
+    }
+    if (sortMode === 'title-asc') {
+      return list.sort((a, b) => a.title.localeCompare(b.title));
+    }
+    // popularity: count edition/mirror frequency by normalized title+author + availability signals
+    const editionCounts = new Map<string, number>();
+    for (const h of list) {
+      const k = coverKeyForHit(h);
+      editionCounts.set(k, (editionCounts.get(k) || 0) + 1);
+    }
+    const popScore = (h: GhostSearchHit) => {
+      const copies = editionCounts.get(coverKeyForHit(h)) || 1;
+      return copies * 10 + (h.md5 ? 3 : 0) + (h.magnetUri ? 2 : 0) + (h.doi ? 2 : 0) + (h.filesize > 0 ? 1 : 0);
+    };
+    return list.sort((a, b) => popScore(b) - popScore(a));
+  };
+
   const renderResults = (data: GhostSearchResponse) => {
     lastResponse = data;
     coverObserver?.disconnect();
@@ -552,6 +621,8 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
       renderEmpty('No matching records in the local Swarmholler index.');
       return;
     }
+
+    const ordered = sortHits(data.hits);
 
     if (viewMode === 'gallery') {
       if (typeof IntersectionObserver !== 'undefined') {
@@ -569,12 +640,12 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
       }
       const grid = document.createElement('div');
       grid.className = 'ghost-pod-gallery';
-      for (const hit of data.hits) grid.append(renderGalleryCard(hit));
+      for (const hit of ordered) grid.append(renderGalleryCard(hit));
       resultsEl.append(grid);
     } else {
       const list = document.createElement('div');
       list.className = 'ghost-pod-list';
-      for (const hit of data.hits) list.append(renderListCard(hit));
+      for (const hit of ordered) list.append(renderListCard(hit));
       resultsEl.append(list);
     }
   };
@@ -586,6 +657,14 @@ export const mountGhostSearchPod = (options: MountGhostSearchPodOptions): void =
     syncViewButtons();
     if (lastResponse) renderResults(lastResponse);
   };
+
+  sortBtn.addEventListener('click', () => {
+    const idx = SORT_MODES.findIndex((m) => m.id === sortMode);
+    sortMode = SORT_MODES[(idx + 1) % SORT_MODES.length].id;
+    window.localStorage.setItem(SORT_STORAGE_KEY, sortMode);
+    syncSortButton();
+    if (lastResponse) renderResults(lastResponse);
+  });
 
   galleryBtn.addEventListener('click', () => setViewMode('gallery'));
   listBtn.addEventListener('click', () => setViewMode('list'));

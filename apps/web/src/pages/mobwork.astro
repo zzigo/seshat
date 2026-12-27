@@ -102,9 +102,19 @@ const payload = JSON.stringify({
       </section>
 
       <main class="mobwork-results">
-        <div class="mobwork-result-head"><strong data-result-title>Recent readings</strong><output data-result-status>loading…</output></div>
+        <div class="mobwork-result-head">
+          <strong data-result-title>Recent readings</strong>
+          <div class="mobwork-result-tools">
+            <output data-result-status>loading…</output>
+            <div class="mobwork-layout-switch" role="group" aria-label="Layout">
+              <button type="button" data-mobile-layout="list" aria-pressed="true" aria-label="List view" title="List view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+              <button type="button" data-mobile-layout="gallery" aria-pressed="false" aria-label="Gallery view" title="Cover gallery"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="8" rx="1"/><rect x="14" y="3" width="7" height="8" rx="1"/><rect x="3" y="13" width="7" height="8" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/></svg></button>
+            </div>
+          </div>
+        </div>
         <div class="mobwork-list" data-mobile-list role="list" aria-label="References" tabindex="0">
           <div class="mobwork-list-spacer" data-list-spacer><div class="mobwork-list-window" data-list-window></div></div>
+          <div class="mobwork-gallery" data-mobile-gallery hidden></div>
           <div class="mobwork-loading" data-mobile-loading><span></span><small>Loading references</small></div>
           <div class="mobwork-empty" data-mobile-empty hidden><strong>No references here</strong><small>Choose another collection or change the search.</small></div>
         </div>
