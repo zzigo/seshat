@@ -44,6 +44,22 @@ export const mountMobwork=(root:HTMLElement)=>{
   const quickFolders=root.querySelector<HTMLElement>('[data-quick-folders]')!;
   let items:MobileItem[]=[],hasMore=true,isLoading=false,offset=0,view:'recent'|'all'='recent',layout:'list'|'gallery'=localStorage.getItem(LAYOUT_STORAGE_KEY)==='gallery'?'gallery':'list',libraryId='',libraryName='',query='',requestVersion=0,searchTimer=0;
   let coverObserver:IntersectionObserver|null=null;
+  let coverEpoch=0,activeMobCovers=0;
+  const coverQueue:Array<{epoch:number;frame:HTMLElement;id:string}>=[];
+  const pumpMobCovers=()=>{
+    while(activeMobCovers<2&&coverQueue.length>0){
+      const next=coverQueue.shift()!;
+      if(next.epoch!==coverEpoch||failedMobCovers.has(next.id)||next.frame.querySelector('img'))continue;
+      activeMobCovers+=1;
+      const img=document.createElement('img');
+      img.alt='';img.decoding='async';
+      const done=()=>{activeMobCovers=Math.max(0,activeMobCovers-1);pumpMobCovers();};
+      img.addEventListener('load',()=>{next.frame.classList.add('has-cover');done();},{once:true});
+      img.addEventListener('error',()=>{failedMobCovers.add(next.id);img.remove();done();},{once:true});
+      img.src=`/api/library/${encodeURIComponent(next.id)}/cover`;
+      next.frame.append(img);
+    }
+  };
 
   const byteLabel=(value:number)=>value>=1_000_000_000?`${(value/1_000_000_000).toFixed(1)} GB`:value>=1_000_000?`${(value/1_000_000).toFixed(value>=10_000_000?0:1)} MB`:value>=1_000?`${Math.round(value/1_000)} KB`:value?`${value} B`:'';
   const updateControls=()=>{
@@ -57,6 +73,9 @@ export const mountMobwork=(root:HTMLElement)=>{
   };
 
   const renderGallery=()=>{
+    coverEpoch+=1;
+    const epoch=coverEpoch;
+    coverQueue.length=0;
     coverObserver?.disconnect();
     spacer.hidden=true;
     galleryHost.hidden=false;
@@ -96,13 +115,9 @@ export const mountMobwork=(root:HTMLElement)=>{
       if(item.progress>0){const bar=document.createElement('i');bar.className='mobwork-card-progress';bar.style.setProperty('--progress',`${Math.max(0,Math.min(100,item.progress))}%`);frame.append(bar);}
       if(!failedMobCovers.has(item.id)){
         const loadCover=()=>{
-          if(failedMobCovers.has(item.id)||frame.querySelector('img'))return;
-          const img=document.createElement('img');
-          img.alt='';img.loading='lazy';img.decoding='async';
-          img.addEventListener('load',()=>frame.classList.add('has-cover'),{once:true});
-          img.addEventListener('error',()=>{failedMobCovers.add(item.id);img.remove();},{once:true});
-          img.src=`/api/library/${encodeURIComponent(item.id)}/cover`;
-          frame.append(img);
+          if(epoch!==coverEpoch||failedMobCovers.has(item.id)||frame.querySelector('img'))return;
+          coverQueue.push({epoch,frame,id:item.id});
+          pumpMobCovers();
         };
         if(coverObserver){(frame as HTMLElement&{__loadCover?:()=>void}).__loadCover=loadCover;coverObserver.observe(frame);}
         else loadCover();

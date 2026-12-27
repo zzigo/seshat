@@ -49,7 +49,7 @@ const failedCovers = new Set<string>();
 export const createCatalogGallery = <T extends CatalogGalleryItem>(
   options: CatalogGalleryOptions<T>,
 ): CatalogGalleryHandle<T> => {
-  const { host, pageSize = 48, isSelected, onSelect, onOpen, onContextMenu } = options;
+  const { host, pageSize = 24, isSelected, onSelect, onOpen, onContextMenu } = options;
 
   const root = document.createElement('div');
   root.className = 'catalog-gallery-root';
@@ -83,36 +83,58 @@ export const createCatalogGallery = <T extends CatalogGalleryItem>(
   let allItems: T[] = [];
   let page = 0;
   let observer: IntersectionObserver | null = null;
+  let renderEpoch = 0;
+  let activeFetches = 0;
+  const fetchQueue: Array<{ epoch: number; frame: HTMLElement; item: T }> = [];
 
-  const attachCover = (frame: HTMLElement, item: T) => {
-    if (failedCovers.has(item.id)) return;
-    const load = () => {
-      if (failedCovers.has(item.id) || frame.querySelector('img')) return;
+  const pumpQueue = () => {
+    while (activeFetches < 2 && fetchQueue.length > 0) {
+      const next = fetchQueue.shift()!;
+      if (next.epoch !== renderEpoch) continue;
+      if (failedCovers.has(next.item.id) || next.frame.querySelector('img')) continue;
+      activeFetches += 1;
       const img = document.createElement('img');
       img.className = 'catalog-gallery-img';
       img.alt = '';
-      img.loading = 'lazy';
       img.decoding = 'async';
+      const done = () => {
+        activeFetches = Math.max(0, activeFetches - 1);
+        pumpQueue();
+      };
       img.addEventListener('load', () => {
-        frame.classList.add('has-cover');
+        next.frame.classList.add('has-cover');
+        done();
       }, { once: true });
       img.addEventListener('error', () => {
-        failedCovers.add(item.id);
+        failedCovers.add(next.item.id);
         img.remove();
+        done();
       }, { once: true });
-      img.src = `/api/library/${encodeURIComponent(item.id)}/cover`;
-      frame.append(img);
+      img.src = `/api/library/${encodeURIComponent(next.item.id)}/cover`;
+      next.frame.append(img);
+    }
+  };
+
+  const attachCover = (frame: HTMLElement, item: T, epoch: number) => {
+    if (failedCovers.has(item.id)) return;
+    const enqueue = () => {
+      if (epoch !== renderEpoch || failedCovers.has(item.id) || frame.querySelector('img')) return;
+      fetchQueue.push({ epoch, frame, item });
+      pumpQueue();
     };
 
     if (observer) {
-      (frame as HTMLElement & { __loadCover?: () => void }).__loadCover = load;
+      (frame as HTMLElement & { __loadCover?: () => void }).__loadCover = enqueue;
       observer.observe(frame);
     } else {
-      load();
+      enqueue();
     }
   };
 
   const render = () => {
+    renderEpoch += 1;
+    const epoch = renderEpoch;
+    fetchQueue.length = 0;
     observer?.disconnect();
     grid.replaceChildren();
     scrollArea.scrollTop = 0;
@@ -190,7 +212,7 @@ export const createCatalogGallery = <T extends CatalogGalleryItem>(
         frame.append(bar);
       }
 
-      attachCover(frame, item);
+      attachCover(frame, item, epoch);
 
       const meta = document.createElement('div');
       meta.className = 'catalog-gallery-meta';
@@ -245,6 +267,8 @@ export const createCatalogGallery = <T extends CatalogGalleryItem>(
       });
     },
     destroy: () => {
+      renderEpoch += 1;
+      fetchQueue.length = 0;
       observer?.disconnect();
       root.remove();
     },
