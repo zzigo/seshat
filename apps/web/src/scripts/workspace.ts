@@ -1,7 +1,7 @@
 import { currentPhoneResourceProfile } from '../lib/client-resources';
 import { adjacentPdfPage } from '../lib/pdf-navigation';
 import { createDockview, type DockviewApi, type IContentRenderer, type ITabRenderer } from 'dockview-core';
-import { createVirtualCatalogTable, type VirtualCatalogColumn, type VirtualCatalogTableHandle } from '../lib/catalog-table';
+import { createVirtualCatalogTable, sortCatalogRows, type CatalogSortState, type VirtualCatalogColumn, type VirtualCatalogTableHandle } from '../lib/catalog-table';
 import { createCatalogGallery, type CatalogGalleryHandle } from '../lib/catalog-gallery';
 import { BIBLATEX_ENTRY_TYPE_OPTIONS, BIBLATEX_ENTRY_TYPE_VALUES, BIBLATEX_FIELD_KEYS, BIBLATEX_FIELD_OPTIONS, CONTRIBUTOR_ROLES, biblatexEntryTypeFor, biblatexFieldsFor, contributorSummary, fixAllCapsCase, normalizeBibliographicType, normalizeContributor, normalizeContributors, normalizeSmartFolderFilters, parsePublicationYear, potentialDuplicateFingerprint, referenceMatchesSmartFolder, smartFolderHasFilters, type Contributor, type SmartFolderFilters } from '@seshat/core';
 import { mountAnnotationWorkspace } from './annotations';
@@ -177,6 +177,17 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
   let catalogTable: VirtualCatalogTableHandle<ReferenceRow> | null = null;
   let catalogGallery: CatalogGalleryHandle<ReferenceRow> | null = null;
   let catalogViewMode: 'list' | 'gallery' = (localStorage.getItem('seshat.catalog.view.v1') === 'gallery') ? 'gallery' : 'list';
+  const loadCatalogSort = (): CatalogSortState => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('seshat.catalog.sort.v1') || 'null');
+      if (parsed && (parsed.dir === 'asc' || parsed.dir === 'desc') && typeof parsed.key === 'string') {
+        return { key: parsed.key, dir: parsed.dir };
+      }
+    } catch {}
+    return { key: null, dir: null };
+  };
+  let catalogSort: CatalogSortState = loadCatalogSort();
+  let getSortedCatalogRows: () => ReferenceRow[] = () => visibleCatalogRows;
   let syncCatalogViewMode: (() => void) | null = null;
   let syncCatalogContextColumns: (() => void) | null = null;
   let catalogQuery = '';
@@ -305,7 +316,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     refreshInboxAudit();
     visibleCatalogRows = computeFilteredRows();
     catalogTable?.loadData(visibleCatalogRows);
-    if (catalogViewMode === 'gallery') catalogGallery?.setItems(visibleCatalogRows, true);
+    if (catalogViewMode === 'gallery') catalogGallery?.setItems(getSortedCatalogRows(), true);
     syncCatalogContextColumns?.();
     if (catalogFilterStatus) {
       const groups=activeVirtualFolder==='duplicates'?duplicateSnapshot().groups.length:0;
@@ -1077,6 +1088,37 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     filter.placeholder = 'Filter catalog…'; filter.setAttribute('aria-label', 'Live filter catalog');
     catalogFilterStatus = document.createElement('span');
 
+    const gallerySortWrap = document.createElement('div');
+    gallerySortWrap.className = 'catalog-sort-wrap';
+    gallerySortWrap.hidden = catalogViewMode !== 'gallery';
+
+    const gallerySortTriggerId = 'catalog-gallery-sort-trigger';
+    const gallerySortMenuId = 'catalog-gallery-sort-menu';
+    const gallerySortTrigger = document.createElement('button');
+    gallerySortTrigger.id = gallerySortTriggerId;
+    gallerySortTrigger.type = 'button';
+    gallerySortTrigger.className = 'catalog-sort-trigger';
+    gallerySortTrigger.setAttribute('aria-haspopup', 'menu');
+    gallerySortTrigger.setAttribute('aria-expanded', 'false');
+    if ('commandForElement' in HTMLButtonElement.prototype) {
+      gallerySortTrigger.setAttribute('commandfor', gallerySortMenuId);
+      gallerySortTrigger.setAttribute('command', 'toggle-popover');
+    } else {
+      gallerySortTrigger.setAttribute('popovertarget', gallerySortMenuId);
+    }
+
+    const gallerySortPopover = document.createElement('div');
+    gallerySortPopover.id = gallerySortMenuId;
+    gallerySortPopover.className = 'catalog-sort-popover';
+    gallerySortPopover.setAttribute('popover', 'auto');
+
+    const gallerySortMenu = document.createElement('div');
+    gallerySortMenu.className = 'catalog-sort-menu';
+    gallerySortMenu.setAttribute('focusgroup', 'menu nomemory');
+    gallerySortMenu.setAttribute('aria-labelledby', gallerySortTriggerId);
+    gallerySortPopover.append(gallerySortMenu);
+    gallerySortWrap.append(gallerySortTrigger, gallerySortPopover);
+
     const viewSwitch = document.createElement('div');
     viewSwitch.className = 'catalog-view-switch';
     viewSwitch.setAttribute('role', 'group');
@@ -1095,9 +1137,13 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
     galleryViewBtn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="8" rx="1"/><rect x="14" y="3" width="7" height="8" rx="1"/><rect x="3" y="13" width="7" height="8" rx="1"/><rect x="14" y="13" width="7" height="8" rx="1"/></svg>';
     viewSwitch.append(listViewBtn, galleryViewBtn);
 
+    const catalogControls = document.createElement('div');
+    catalogControls.className = 'catalog-view-controls';
+    catalogControls.append(gallerySortWrap, viewSwitch);
+
     const tableHost = document.createElement('div'); tableHost.className = 'catalog-table-host';
     const galleryHost = document.createElement('div'); galleryHost.className = 'catalog-gallery-host'; galleryHost.hidden = true;
-    filterBar.append(filter, catalogFilterStatus, viewSwitch); element.append(filterBar, tableHost, galleryHost);
+    filterBar.append(filter, catalogFilterStatus, catalogControls); element.append(filterBar, tableHost, galleryHost);
 
     catalogGallery = createCatalogGallery<ReferenceRow>({
       host: galleryHost,
@@ -1137,11 +1183,13 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       const isGallery = catalogViewMode === 'gallery';
       tableHost.hidden = isGallery;
       galleryHost.hidden = !isGallery;
+      gallerySortWrap.hidden = !isGallery;
+      if (!isGallery && gallerySortPopover.matches(':popover-open')) gallerySortPopover.hidePopover();
       listViewBtn.classList.toggle('is-active', !isGallery);
       galleryViewBtn.classList.toggle('is-active', isGallery);
       listViewBtn.setAttribute('aria-pressed', String(!isGallery));
       galleryViewBtn.setAttribute('aria-pressed', String(isGallery));
-      if (isGallery) catalogGallery?.setItems(visibleCatalogRows, false);
+      if (isGallery) catalogGallery?.setItems(getSortedCatalogRows(), false);
     };
 
     const setCatalogView = (next: 'list' | 'gallery') => {
@@ -1164,6 +1212,7 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       window.clearTimeout(filterTimer);
       catalogGallery?.destroy();
       catalogGallery = null;
+      getSortedCatalogRows = () => visibleCatalogRows;
       syncCatalogViewMode = null;
       cleanupCatalogThemeListener = null;
     };
@@ -1213,7 +1262,11 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       { key: 'language', title: 'Language', group: 'Description', width: 84, defaultVisible: true, editableProp: 'language', getValue: (row) => row.language || '' },
       { key: 'tags', title: 'Tags', group: 'Description', width: 170, defaultVisible: true, editableProp: 'tags', getValue: (row) => row.tags || '' },
       { key: 'citeKey', title: 'Citekey', group: 'Identity', width: 150, defaultVisible: true, editableProp: 'citeKey', getValue: (row) => row.citeKey || '' },
-      { key: 'dateAdded', title: 'Date added', group: 'System', width: 165, defaultVisible: true, readOnly: true, getValue: (row) => row.dateAdded || '' },
+      {
+        key: 'dateAdded', title: 'Date added', group: 'System', width: 165, defaultVisible: true, readOnly: true,
+        getValue: (row) => row.dateAdded || '',
+        getSortValue: (row) => { const ts = Date.parse(row.dateAdded || ''); return Number.isFinite(ts) ? ts : Number.NaN; },
+      },
       {
         key: 'lastReadAt', title: 'Last read', group: 'System', width: 170, defaultVisible: false, readOnly: true,
         className: 'last-read-cell',
@@ -1252,6 +1305,188 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
         getValue: (row) => row.bibliographicFields?.[field.key] || '',
       }));
     const catalogColumns = [...coreColumns, ...extendedColumns];
+    const catalogColumnsByKey = new Map(catalogColumns.map((col) => [col.key, col]));
+
+    getSortedCatalogRows = () => {
+      if (!catalogSort.key || !catalogSort.dir) return visibleCatalogRows;
+      const col = catalogColumnsByKey.get(catalogSort.key);
+      return sortCatalogRows(visibleCatalogRows, col, catalogSort.dir);
+    };
+
+    const GALLERY_SORT_PRESETS: Array<{ key: string | null; label: string; defaultDir?: 'asc' | 'desc' }> = [
+      { key: null, label: 'Default' },
+      { key: 'dateAdded', label: 'Date added', defaultDir: 'desc' },
+      { key: 'title', label: 'Title', defaultDir: 'asc' },
+      { key: 'persons', label: 'Persons', defaultDir: 'asc' },
+      { key: 'year', label: 'Year', defaultDir: 'desc' },
+      { key: 'lastReadAt', label: 'Last read', defaultDir: 'desc' },
+      { key: 'entryType', label: 'Type', defaultDir: 'asc' },
+    ];
+    const galleryPresetKeys = new Set(GALLERY_SORT_PRESETS.map((preset) => preset.key));
+
+    const saveCatalogSort = (next: CatalogSortState) => {
+      if (next.key && next.dir) {
+        localStorage.setItem('seshat.catalog.sort.v1', JSON.stringify(next));
+      } else {
+        localStorage.removeItem('seshat.catalog.sort.v1');
+      }
+    };
+
+    const renderGallerySortUi = () => {
+      const activeCol = catalogSort.key ? catalogColumnsByKey.get(catalogSort.key) : undefined;
+      const activeLabel = activeCol?.title || 'Default';
+      const dirArrow = catalogSort.key && catalogSort.dir ? (catalogSort.dir === 'asc' ? '↑' : '↓') : '';
+
+      const prefix = document.createElement('span');
+      prefix.className = 'catalog-sort-prefix';
+      prefix.textContent = 'Order';
+      const value = document.createElement('span');
+      value.className = 'catalog-sort-value';
+      value.textContent = dirArrow ? `${activeLabel} ${dirArrow}` : activeLabel;
+      const caret = document.createElement('span');
+      caret.className = 'catalog-sort-caret';
+      caret.setAttribute('aria-hidden', 'true');
+      caret.textContent = '▾';
+      gallerySortTrigger.replaceChildren(prefix, value, caret);
+      gallerySortTrigger.title = dirArrow ? `Order by ${activeLabel} (${catalogSort.dir})` : 'Order gallery';
+
+      const fieldGroup = document.createElement('div');
+      fieldGroup.setAttribute('role', 'group');
+      fieldGroup.setAttribute('aria-label', 'Order by field');
+
+      const options = [...GALLERY_SORT_PRESETS];
+      if (catalogSort.key && !galleryPresetKeys.has(catalogSort.key) && activeCol) {
+        options.push({ key: activeCol.key, label: activeCol.title, defaultDir: 'asc' });
+      }
+
+      for (const opt of options) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.setAttribute('role', 'menuitemradio');
+        const checked = (catalogSort.key ?? null) === opt.key;
+        item.setAttribute('aria-checked', String(checked));
+        const text = document.createElement('span');
+        text.textContent = opt.label;
+        item.append(text);
+        if (checked && opt.key && catalogSort.dir) {
+          const hint = document.createElement('span');
+          hint.className = 'hint';
+          hint.setAttribute('aria-hidden', 'true');
+          hint.textContent = catalogSort.dir === 'asc' ? '↑' : '↓';
+          item.append(hint);
+        }
+        item.addEventListener('click', () => {
+          if (opt.key === null) {
+            applyCatalogSort({ key: null, dir: null }, 'gallery');
+          } else if (catalogSort.key === opt.key) {
+            applyCatalogSort({ key: opt.key, dir: catalogSort.dir === 'asc' ? 'desc' : 'asc' }, 'gallery');
+          } else {
+            applyCatalogSort({ key: opt.key, dir: opt.defaultDir || 'asc' }, 'gallery');
+          }
+          if (gallerySortPopover.matches(':popover-open')) gallerySortPopover.hidePopover();
+        });
+        fieldGroup.append(item);
+      }
+
+      const sep = document.createElement('hr');
+      sep.setAttribute('aria-hidden', 'true');
+
+      const dirGroup = document.createElement('div');
+      dirGroup.setAttribute('role', 'group');
+      dirGroup.setAttribute('aria-label', 'Order direction');
+      const hasActiveField = Boolean(catalogSort.key);
+      for (const dirOpt of [
+        { dir: 'asc' as const, label: 'Ascending', arrow: '↑' },
+        { dir: 'desc' as const, label: 'Descending', arrow: '↓' },
+      ]) {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.setAttribute('role', 'menuitemradio');
+        item.disabled = !hasActiveField;
+        item.setAttribute('aria-checked', String(hasActiveField && catalogSort.dir === dirOpt.dir));
+        const text = document.createElement('span');
+        text.textContent = dirOpt.label;
+        const hint = document.createElement('span');
+        hint.className = 'hint';
+        hint.setAttribute('aria-hidden', 'true');
+        hint.textContent = dirOpt.arrow;
+        item.append(text, hint);
+        item.addEventListener('click', () => {
+          if (!catalogSort.key) return;
+          applyCatalogSort({ key: catalogSort.key, dir: dirOpt.dir }, 'gallery');
+          if (gallerySortPopover.matches(':popover-open')) gallerySortPopover.hidePopover();
+        });
+        dirGroup.append(item);
+      }
+
+      gallerySortMenu.replaceChildren(fieldGroup, sep, dirGroup);
+    };
+
+    const applyCatalogSort = (next: CatalogSortState, source: 'table' | 'gallery') => {
+      catalogSort = next.key && next.dir ? { key: next.key, dir: next.dir } : { key: null, dir: null };
+      saveCatalogSort(catalogSort);
+      if (source !== 'table') catalogTable?.setSort(catalogSort);
+      renderGallerySortUi();
+      if (catalogViewMode === 'gallery') catalogGallery?.setItems(getSortedCatalogRows(), true);
+    };
+
+    let enterSortMenuOnOpen = false;
+    let pointerOpenedSortMenu = false;
+    gallerySortTrigger.addEventListener('pointerdown', () => { pointerOpenedSortMenu = true; });
+    gallerySortTrigger.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+        enterSortMenuOnOpen = true;
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          if (!gallerySortPopover.matches(':popover-open')) gallerySortTrigger.click();
+          else gallerySortMenu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+        }
+      }
+    });
+    gallerySortPopover.addEventListener('toggle', (event) => {
+      const open = (event as ToggleEvent).newState === 'open';
+      gallerySortTrigger.setAttribute('aria-expanded', String(open));
+      if (open) {
+        if (!CSS.supports('position-area', 'block-end')) {
+          const rect = gallerySortTrigger.getBoundingClientRect();
+          const menuRect = gallerySortPopover.getBoundingClientRect();
+          const left = Math.max(8, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
+          const top = rect.bottom + 4 + menuRect.height > window.innerHeight
+            ? Math.max(8, rect.top - menuRect.height - 4)
+            : rect.bottom + 4;
+          gallerySortPopover.style.left = `${left}px`;
+          gallerySortPopover.style.top = `${top}px`;
+        }
+        if (enterSortMenuOnOpen && !pointerOpenedSortMenu) {
+          gallerySortMenu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+        }
+      }
+      enterSortMenuOnOpen = false;
+      pointerOpenedSortMenu = false;
+    });
+    if (!('focusGroup' in HTMLElement.prototype)) {
+      gallerySortMenu.setAttribute('role', 'menu');
+      gallerySortMenu.addEventListener('keydown', (event) => {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        const items = [...gallerySortMenu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+        if (!items.length) return;
+        const current = items.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === 'Home' ? 0
+          : event.key === 'End' ? items.length - 1
+          : current < 0 ? 0
+          : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+        event.preventDefault();
+        items[next]?.focus({ preventScroll: true });
+      });
+    }
+    gallerySortMenu.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (gallerySortPopover.matches(':popover-open')) gallerySortPopover.hidePopover();
+        gallerySortTrigger.focus();
+      }
+    });
+    renderGallerySortUi();
 
     const visibleStorageKey = 'seshat.catalog.visible-columns.v1';
     const stickyStorageKey = 'seshat.catalog.sticky-columns.v1';
@@ -1311,6 +1546,8 @@ export function mountSeshatWorkspace(root: HTMLElement): void {
       visibleColumns: effectiveVisibleColumns(),
       stickyColumns,
       selectedIds: selectedReferences,
+      initialSort: catalogSort,
+      onSortChange: (next) => applyCatalogSort(next, 'table'),
       getRowClass: (row, index, rows) => {
         if (activeVirtualFolder !== 'duplicates') return [];
         const key = duplicateFingerprint(row);

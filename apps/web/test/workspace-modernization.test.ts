@@ -60,3 +60,35 @@ test('Workspace uses Cmd+P palette, Dockview tab icons, and no Handsontable runt
   assert.match(paletteTs, /event\.key\.toLowerCase\(\)\s*===\s*'p'/);
   assert.match(workspaceAstro, /class="workspace-tool-icon"/);
 });
+
+test('Date added sorting orders timestamps chronologically and keeps gallery synced with list view', async () => {
+  type Row = { id: string; dateAdded: string };
+  const rows: Row[] = [
+    { id: 'old', dateAdded: '2024-03-10T12:00:00Z' },
+    { id: 'missing', dateAdded: '' },
+    { id: 'newest', dateAdded: '2026-12-29T18:30:00Z' },
+    { id: 'mid', dateAdded: '2025-07-01T09:00:00Z' },
+  ];
+  const dateAddedCol: VirtualCatalogColumn<Row> = {
+    key: 'dateAdded',
+    title: 'Date added',
+    group: 'System',
+    width: 165,
+    defaultVisible: true,
+    readOnly: true,
+    getValue: (r) => r.dateAdded || '',
+    getSortValue: (r) => {
+      const ts = Date.parse(r.dateAdded || '');
+      return Number.isFinite(ts) ? ts : Number.NaN;
+    },
+  };
+
+  assert.deepEqual(sortCatalogRows(rows, dateAddedCol, 'desc').map((r) => r.id), ['newest', 'mid', 'old', 'missing']);
+  assert.deepEqual(sortCatalogRows(rows, dateAddedCol, 'asc').map((r) => r.id), ['old', 'mid', 'newest', 'missing']);
+
+  const workspaceTs = await readFile(new URL('../src/scripts/workspace.ts', import.meta.url), 'utf8');
+  assert.match(workspaceTs, /seshat\.catalog\.sort\.v1/);
+  assert.match(workspaceTs, /onSortChange:\s*\(next\)\s*=>\s*applyCatalogSort\(next,\s*'table'\)/);
+  assert.match(workspaceTs, /catalogGallery\?\.setItems\(getSortedCatalogRows\(\)/);
+  assert.match(workspaceTs, /catalog-gallery-sort-menu/);
+});

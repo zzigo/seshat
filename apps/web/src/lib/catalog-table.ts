@@ -15,13 +15,20 @@ export interface VirtualCatalogColumn<T> {
   renderCell?: (cell: HTMLElement, row: T) => void;
 }
 
+export interface CatalogSortState {
+  key: string | null;
+  dir: 'asc' | 'desc' | null;
+}
+
 export interface VirtualCatalogTableOptions<T extends { id: string; access?: 'owner' | 'viewer' }> {
   container: HTMLElement;
   columns: VirtualCatalogColumn<T>[];
   visibleColumns: Set<string>;
   stickyColumns: number;
   selectedIds: Set<string>;
+  initialSort?: CatalogSortState;
   getRowClass?: (row: T, index: number, rows: T[]) => string[];
+  onSortChange?: (sort: CatalogSortState) => void;
   onSelectionChange: (ids: string[], primaryId: string | null) => void;
   onRowDoubleClick: (row: T, columnKey: string, event: MouseEvent) => void;
   onRowContextMenu: (row: T, event: MouseEvent) => void;
@@ -36,6 +43,8 @@ export interface VirtualCatalogTableHandle<T> {
   render: () => void;
   setVisibleColumns: (keys: Set<string>) => void;
   setStickyColumns: (count: number) => void;
+  setSort: (sort: CatalogSortState) => void;
+  getSort: () => CatalogSortState;
   scrollToId: (id: string) => boolean;
   destroy: () => void;
 }
@@ -77,8 +86,8 @@ export const createVirtualCatalogTable = <T extends { id: string; access?: 'owne
   let displayRows: T[] = [];
   let visibleKeys = new Set(options.visibleColumns);
   let stickyCount = Math.max(0, Math.min(2, options.stickyColumns));
-  let sortKey: string | null = null;
-  let sortDir: 'asc' | 'desc' | null = null;
+  let sortKey: string | null = options.initialSort?.key ?? null;
+  let sortDir: 'asc' | 'desc' | null = options.initialSort?.dir ?? null;
   let anchorIndex = -1;
   let rafId = 0;
 
@@ -162,6 +171,7 @@ export const createVirtualCatalogTable = <T extends { id: string; access?: 'owne
         applySort();
         renderHeader();
         renderRows();
+        options.onSortChange?.({ key: sortKey, dir: sortDir });
       });
 
       th.addEventListener('contextmenu', (event) => {
@@ -393,6 +403,16 @@ export const createVirtualCatalogTable = <T extends { id: string; access?: 'owne
       stickyCount = Math.max(0, Math.min(2, count));
       renderHeader();
       renderRows();
+    },
+    setSort(next: CatalogSortState) {
+      sortKey = next.key;
+      sortDir = next.key ? next.dir : null;
+      applySort();
+      renderHeader();
+      renderRows();
+    },
+    getSort(): CatalogSortState {
+      return { key: sortKey, dir: sortDir };
     },
     scrollToId(id: string): boolean {
       const idx = displayRows.findIndex((row) => row.id === id);
