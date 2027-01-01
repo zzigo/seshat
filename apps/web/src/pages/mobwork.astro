@@ -66,8 +66,11 @@ const payload = JSON.stringify({
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="apple-mobile-web-app-title" content="Seshat" />
+    <meta name="theme-color" content="#07060c" />
+    <link rel="manifest" href="/manifest.json?v=2" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
     <title>Mobwork laboratory — Seshat</title>
     <script is:inline>
       const theme = localStorage.getItem('seshat-theme') || 'light';

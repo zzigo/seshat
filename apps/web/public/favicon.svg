@@ -1,7 +1,44 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="100" fill="#f5f2e8"/>
-  <g fill="none" stroke="#1c2621" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" transform="translate(256, 270)">
-    <circle cx="0" cy="0" r="16" fill="#1c2621"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="65%">
+      <stop offset="0%" stop-color="#141024"/>
+      <stop offset="100%" stop-color="#07060c"/>
+    </radialGradient>
+    <linearGradient id="prism" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff6ec7"/>
+      <stop offset="35%" stop-color="#fff8d6"/>
+      <stop offset="68%" stop-color="#6ef2ff"/>
+      <stop offset="100%" stop-color="#b47cff"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="100" fill="url(#bg)"/>
+  <g fill="none" stroke="#ff3ec8" stroke-opacity="0.45" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" transform="translate(252, 270)">
+    <circle cx="0" cy="0" r="16" fill="#ff3ec8" fill-opacity="0.45"/>
+    <path d="M 0,0 L 0,-80 M 0,0 L 61,-49 M 0,0 L 77,20 M 0,0 L 34,71 M 0,0 L -34,71 M 0,0 L -77,20 M 0,0 L -61,-49" />
+    <path d="M -90,-100 A 100,100 0 0,0 90,-100" />
+    <path d="M 0,-100 L 0,-180" />
+    <path d="M -25,-180 C -25,-145 0,-130 0,-100 C 0,-130 25,-145 25,-180" />
+    <path d="M 0,-135 L -35,-155" />
+    <path d="M 0,-155 L 35,-135" />
+  </g>
+  <g fill="none" stroke="#38f3ff" stroke-opacity="0.45" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" transform="translate(260, 270)">
+    <circle cx="0" cy="0" r="16" fill="#38f3ff" fill-opacity="0.45"/>
+    <path d="M 0,0 L 0,-80 M 0,0 L 61,-49 M 0,0 L 77,20 M 0,0 L 34,71 M 0,0 L -34,71 M 0,0 L -77,20 M 0,0 L -61,-49" />
+    <path d="M -90,-100 A 100,100 0 0,0 90,-100" />
+    <path d="M 0,-100 L 0,-180" />
+    <path d="M -25,-180 C -25,-145 0,-130 0,-100 C 0,-130 25,-145 25,-180" />
+    <path d="M 0,-135 L -35,-155" />
+    <path d="M 0,-155 L 35,-135" />
+  </g>
+  <g fill="none" stroke="url(#prism)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)" transform="translate(256, 270)">
+    <circle cx="0" cy="0" r="16" fill="#ffffff"/>
     <path d="M 0,0 L 0,-80 M 0,0 L 61,-49 M 0,0 L 77,20 M 0,0 L 34,71 M 0,0 L -34,71 M 0,0 L -77,20 M 0,0 L -61,-49" />
     <path d="M -90,-100 A 100,100 0 0,0 90,-100" />
     <path d="M 0,-100 L 0,-180" />
