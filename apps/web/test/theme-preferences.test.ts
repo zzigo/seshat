@@ -10,5 +10,6 @@ test('never carries a dark preset back into light mode', () => {
 test('never carries a light preset into dark mode', () => {
   assert.equal(themePresetForMode('dark', 'papyrus'), 'ink');
   assert.equal(themePresetForMode('dark', 'navy'), 'navy');
-  assert.equal(normalizeThemeMode('unexpected'), 'light');
+  assert.equal(normalizeThemeMode('unexpected'), 'dark');
+  assert.equal(normalizeThemeMode(null), 'dark');
 });

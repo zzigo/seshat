@@ -113,7 +113,7 @@ const zoteroTooltip = zoteroStatus.syncing ? 'Zotero synchronization in progress
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-theme-preset="ink" class="dark-theme">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -128,14 +128,21 @@ const zoteroTooltip = zoteroStatus.syncing ? 'Zotero synchronization in progress
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
     <title>Workspace — Seshat</title>
     <script is:inline>
-      (function() {
-        var preference = localStorage.getItem('seshat-workspace-mode');
-        if (preference !== 'desktop') {
-          var isMobile = window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 900;
-          if (isMobile) {
-            window.location.replace('/mobwork');
-          }
-        }
+      (function () {
+        var cookieMatch = document.cookie.match(/(?:^|;\s*)seshat-theme=(light|dark)/);
+        var saved = null;
+        try { saved = localStorage.getItem('seshat-theme'); } catch {}
+        var theme = saved === 'light' || saved === 'dark' ? saved : (cookieMatch ? cookieMatch[1] : 'dark');
+        var preset = theme === 'dark' ? 'ink' : 'papyrus';
+        try {
+          preset = localStorage.getItem('seshat-theme-' + theme + '-preset') || localStorage.getItem('seshat-theme-preset') || preset;
+          localStorage.setItem('seshat-theme', theme);
+          localStorage.setItem('seshat-theme-preset', preset);
+        } catch {}
+        document.cookie = 'seshat-theme=' + theme + '; path=/; max-age=31536000; SameSite=Lax';
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-theme-preset', preset);
+        document.documentElement.classList.toggle('dark-theme', theme === 'dark');
       })();
     </script>
   </head>
@@ -235,8 +242,13 @@ const zoteroTooltip = zoteroStatus.syncing ? 'Zotero synchronization in progress
     <script>
       import { mountSeshatWorkspace } from '../scripts/workspace';
       import screenfull from 'screenfull';
-      const initialTheme = localStorage.getItem('seshat-theme') || 'light';
-      const initialPreset = localStorage.getItem('seshat-theme-preset') || localStorage.getItem(`seshat-theme-${initialTheme}-preset`) || (initialTheme === 'dark' ? 'ink' : 'papyrus');
+      const readSavedTheme = () => {
+        const cookieMatch = document.cookie.match(/(?:^|;\s*)seshat-theme=(light|dark)/);
+        const stored = localStorage.getItem('seshat-theme');
+        return stored === 'light' || stored === 'dark' ? stored : (cookieMatch ? cookieMatch[1] : 'dark');
+      };
+      const initialTheme = readSavedTheme();
+      const initialPreset = localStorage.getItem(`seshat-theme-${initialTheme}-preset`) || localStorage.getItem('seshat-theme-preset') || (initialTheme === 'dark' ? 'ink' : 'papyrus');
       document.documentElement.setAttribute('data-theme', initialTheme);
       document.documentElement.setAttribute('data-theme-preset', initialPreset);
       document.documentElement.classList.toggle('dark-theme', initialTheme === 'dark');
@@ -382,17 +394,19 @@ const zoteroTooltip = zoteroStatus.syncing ? 'Zotero synchronization in progress
         window.dispatchEvent(new CustomEvent('seshat:theme-changed', { detail: { theme, preset } }));
       };
 
-      const savedTheme = localStorage.getItem('seshat-theme') || 'light';
-      const savedPreset = localStorage.getItem('seshat-theme-preset') || localStorage.getItem(`seshat-theme-${savedTheme}-preset`) || (savedTheme === 'dark' ? 'ink' : 'papyrus');
+      const savedTheme = readSavedTheme();
+      const savedPreset = localStorage.getItem(`seshat-theme-${savedTheme}-preset`) || localStorage.getItem('seshat-theme-preset') || (savedTheme === 'dark' ? 'ink' : 'papyrus');
       updateThemeState(savedTheme, savedPreset);
 
       themeBtn?.addEventListener('click', () => {
-        const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
+        const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
         const nextTheme = currentTheme === 'dark' ? 'light' : 'dark';
         const nextPreset = localStorage.getItem(`seshat-theme-${nextTheme}-preset`) || (nextTheme === 'dark' ? 'ink' : 'papyrus');
         updateThemeState(nextTheme, nextPreset);
         localStorage.setItem('seshat-theme', nextTheme);
         localStorage.setItem('seshat-theme-preset', nextPreset);
+        localStorage.setItem(`seshat-theme-${nextTheme}-preset`, nextPreset);
+        document.cookie = `seshat-theme=${nextTheme}; path=/; max-age=31536000; SameSite=Lax`;
       });
     </script>
   </body>

@@ -7,7 +7,7 @@ const DARK_PRESETS = new Set([
   'ink', 'charcoal', 'midnight', 'forest', 'aubergine', 'umber', 'slate', 'navy', 'espresso', 'graphite', 'high-dark',
 ]);
 
-export const normalizeThemeMode = (value: unknown): ThemeMode => value === 'dark' ? 'dark' : 'light';
+export const normalizeThemeMode = (value: unknown): ThemeMode => value === 'light' ? 'light' : 'dark';
 
 export const themePresetForMode = (modeValue: unknown, presetValue: unknown): string => {
   const mode = normalizeThemeMode(modeValue);

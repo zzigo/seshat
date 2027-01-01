@@ -8,13 +8,13 @@ test('normalizes only explicit workspace preferences', () => {
   assert.equal(normalizeWorkspacePreference('auto'), null);
 });
 
-test('routes only compact coarse-pointer devices to Mobwork automatically', () => {
-  assert.equal(resolveWorkspaceDestination({ preference: null, coarsePointer: true, viewportWidth: 900 }), '/mobwork');
-  assert.equal(resolveWorkspaceDestination({ preference: null, coarsePointer: true, viewportWidth: 901 }), '/workspace');
-  assert.equal(resolveWorkspaceDestination({ preference: null, coarsePointer: false, viewportWidth: 390 }), '/workspace');
+test('never auto-redirects without an explicit saved preference', () => {
+  assert.equal(resolveWorkspaceDestination({ preference: null, coarsePointer: true, viewportWidth: 900 }), null);
+  assert.equal(resolveWorkspaceDestination({ preference: null, coarsePointer: true, viewportWidth: 1180 }), null);
+  assert.equal(resolveWorkspaceDestination({ preference: null, coarsePointer: false, viewportWidth: 390 }), null);
 });
 
-test('a saved manual preference overrides device detection', () => {
+test('a saved manual preference routes directly', () => {
   assert.equal(resolveWorkspaceDestination({ preference: 'desktop', coarsePointer: true, viewportWidth: 390 }), '/workspace');
   assert.equal(resolveWorkspaceDestination({ preference: 'mobile', coarsePointer: false, viewportWidth: 1400 }), '/mobwork');
 });

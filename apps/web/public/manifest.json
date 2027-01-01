@@ -2,7 +2,7 @@
   "name": "Seshat",
   "short_name": "Seshat",
   "description": "Cultivate what you read - Curatorial bibliography workspace",
-  "start_url": "/work",
+  "start_url": "/mobwork",
   "display": "fullscreen",
   "orientation": "any",
   "background_color": "#07060c",

@@ -6,11 +6,11 @@ export function normalizeWorkspacePreference(value: unknown): WorkspacePreferenc
 
 export function resolveWorkspaceDestination(input: {
   preference: unknown;
-  coarsePointer: boolean;
-  viewportWidth: number;
-}): '/workspace' | '/mobwork' {
+  coarsePointer?: boolean;
+  viewportWidth?: number;
+}): '/workspace' | '/mobwork' | null {
   const preference = normalizeWorkspacePreference(input.preference);
   if (preference === 'desktop') return '/workspace';
   if (preference === 'mobile') return '/mobwork';
-  return input.coarsePointer && input.viewportWidth <= 900 ? '/mobwork' : '/workspace';
+  return null;
 }
