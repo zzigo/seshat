@@ -42,9 +42,35 @@ export class SpeechNotAllowedError extends Error {
 
 class BrowserSpeechEngine {
   private utterance: SpeechSynthesisUtterance | null = null;
+  private primed = false;
 
   warmVoices() {
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.getVoices();
+  }
+
+  prime() {
+    if (typeof speechSynthesis === 'undefined') return;
+    try {
+      speechSynthesis.getVoices();
+      if (speechSynthesis.paused) speechSynthesis.resume();
+      if (!this.primed && !speechSynthesis.speaking) {
+        const silent = new SpeechSynthesisUtterance(' ');
+        silent.volume = 0;
+        silent.rate = 10;
+        speechSynthesis.speak(silent);
+        this.primed = true;
+      }
+    } catch {
+      // Ignore browser-specific speechSynthesis prime errors.
+    }
+  }
+
+  async resetQueue() {
+    if (typeof speechSynthesis === 'undefined') return;
+    if (speechSynthesis.speaking || speechSynthesis.pending || speechSynthesis.paused) {
+      speechSynthesis.cancel();
+      await new Promise((resolve) => window.setTimeout(resolve, 60));
+    }
   }
 
   async voices(): Promise<SpeechSynthesisVoice[]> {
@@ -93,7 +119,7 @@ class BrowserSpeechEngine {
 
       utterance.voice = options.voice;
       utterance.lang = options.voice.lang || options.language;
-      utterance.rate = options.rate;
+      utterance.rate = Math.max(0.5, Math.min(2.5, Number(options.rate) || 1));
 
       // Real word boundaries from Web Speech API
       utterance.onboundary = (event) => {

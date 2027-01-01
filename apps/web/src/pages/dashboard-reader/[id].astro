@@ -26,7 +26,7 @@ const propertyPersons = contributorSummary(reference.contributors as Parameters<
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-theme-preset="ink" class="dark-theme">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -171,6 +171,7 @@ const propertyPersons = contributorSummary(reference.contributors as Parameters<
       const postState=(partial:Partial<ReaderControlsState>={})=>{controlsState={...controlsState,...partial};window.parent.postMessage({type:READER_STATE_MESSAGE,state:controlsState},window.location.origin);};
       root.addEventListener('seshat:reader-controls',((event:CustomEvent<ReaderControlsState>)=>postState(event.detail||{})) as EventListener);
       readAloud.attach({referenceId:data.id,language:data.language||navigator.language,container:root,button:read,stopButton:stop,report,chirpEnabled:data.chirpEnabled});
+      (window as any).__seshatReaderUnlock=()=>{readAloud.unlockAudio();};
       window.addEventListener('pagehide',()=>{if(readAloud.state!=='idle')readAloud.stop(false);});
       root.querySelector('[data-reader-rendered]')?.addEventListener('click',()=>root.dispatchEvent(new CustomEvent('seshat:play-rendered',{detail:{provider:data.hasKokoroNarration?'kokoro':'chirp'}})));
       root.querySelector('[data-reader-zoom]')?.addEventListener('click',()=>root.dispatchEvent(new CustomEvent('seshat:pdf-zoom-reset')));
