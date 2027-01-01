@@ -14,6 +14,7 @@
       </div>
       <div class="reader-modal-actions" data-reader-actions>
         <button type="button" class="reader-modal-read reader-modal-initial" data-reader-command="read" data-reader-modal-read title="Read" aria-label="Read"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10H4Z"/><path d="M16 9.2c1.4 1.5 1.4 4.1 0 5.6M18.8 6.8c2.7 2.9 2.7 7.5 0 10.4"/></svg></button>
+        <output class="reader-secondary reader-modal-page" data-reader-modal-page title="Go to page">1 / —</output>
         <button type="button" class="reader-modal-initial reader-search-command" data-reader-command="search" title="Search within item · Ctrl/Command F" aria-label="Search within item"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg></button>
         <button type="button" class="reader-modal-initial" data-reader-modal-theme title="Theme" aria-label="Toggle reader and interface theme"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/></svg></button>
         <button type="button" class="reader-epub-only reader-secondary reader-modal-initial" data-reader-command="toggle-flow" data-reader-modal-flow title="Pages" aria-label="Pages"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="1.5"/><path d="M9 9h6M9 13h6"/></svg></button>
@@ -23,10 +24,11 @@
         <button type="button" class="reader-secondary reader-modal-initial" data-reader-command="play-rendered" data-reader-modal-rendered title="Rendered audio" aria-label="Play rendered audio" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18v-5a8 8 0 0 1 16 0v5"/><rect x="3.5" y="14.5" width="3.5" height="5.5" rx="1.2"/><rect x="17" y="14.5" width="3.5" height="5.5" rx="1.2"/></svg></button>
         <a class="reader-secondary reader-modal-initial" data-reader-modal-original title="Original file" aria-label="Open original file" target="_blank" rel="noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 14 20 4"/><path d="M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg></a>
         <button type="button" class="reader-secondary reader-modal-initial" data-reader-modal-fullscreen title="Fullscreen" aria-label="Open reader fullscreen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        <button type="button" class="reader-mobile-only reader-modal-initial" data-reader-modal-minimize title="Hide controls" aria-label="Hide controls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <button type="button" class="reader-mobile-only reader-modal-initial reader-mobile-close" data-reader-modal-close title="Close reader" aria-label="Close reader"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>
       <span class="reader-modal-tail" aria-hidden="true"></span>
       <button type="button" class="reader-page-control reader-secondary" data-reader-command="previous-page" aria-label="Previous page">‹</button>
-      <output class="reader-secondary reader-modal-page" data-reader-modal-page>1 / —</output>
       <button type="button" class="reader-page-control reader-secondary" data-reader-command="next-page" aria-label="Next page">›</button>
       </div>
       <button type="button" class="reader-modal-minimize" data-reader-modal-minimize title="Minimize controls (circle)" aria-label="Minimize controls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
@@ -85,7 +87,7 @@
     readerStage?.classList.toggle('controls-minimized',minimized);
     if(readerExpandCircle)readerExpandCircle.hidden=!minimized;
   };
-  readerMinimizeButton?.addEventListener('click',()=>setMinimized(true));
+  readerModal?.querySelectorAll('[data-reader-modal-minimize]').forEach((btn)=>btn.addEventListener('click',()=>setMinimized(true)));
   readerExpandCircle?.addEventListener('click',()=>setMinimized(false));
   const applyUnifiedReaderTheme=(modeValue:string)=>{const mode=normalizeThemeMode(modeValue);const preset=themePresetForMode(mode,localStorage.getItem(`seshat-theme-${mode}-preset`)||localStorage.getItem('seshat-theme-preset'));document.documentElement.setAttribute('data-theme',mode);document.documentElement.setAttribute('data-theme-preset',preset);document.documentElement.classList.toggle('dark-theme',mode==='dark');try{localStorage.setItem('seshat-theme',mode);localStorage.setItem('seshat-theme-preset',preset);localStorage.setItem(`seshat-theme-${mode}-preset`,preset);}catch{}document.cookie=`seshat-theme=${mode}; path=/; max-age=31536000; SameSite=Lax`;readerFrame?.contentWindow?.postMessage({type:'seshat:reader-theme',mode,preset},window.location.origin);window.dispatchEvent(new CustomEvent('seshat:theme-changed',{detail:{theme:mode,preset}}));};
   const updateFullscreenControl=()=>{const active=Boolean(screenfull?.isEnabled&&screenfull.isFullscreen&&screenfull.element===readerStage);document.documentElement.classList.toggle('reader-native-fullscreen',active);if(readerFullscreenButton){readerFullscreenButton.classList.toggle('active',active);readerFullscreenButton.innerHTML=active?ICON_FS_EXIT:ICON_FS_ENTER;readerFullscreenButton.title=active?'Exit fullscreen':'Fullscreen';readerFullscreenButton.setAttribute('aria-label',active?'Exit reader fullscreen':'Open reader fullscreen');}};
@@ -96,7 +98,7 @@
   const sendReaderCommand=(command:ReaderCommandName)=>{if(command==='read'||command==='play-rendered')unlockReaderAudio();if(!readerReady){queuedReaderCommand=command;if(command==='read'&&readerRead){readerRead.innerHTML=ICON_READ_LOADING;readerRead.title='Reader loading';}return;}dispatchReaderCommand(command);};
   readerModal?.querySelectorAll<HTMLElement>('[data-reader-command]').forEach((control)=>{if(control!==readerRead)control.addEventListener('click',()=>sendReaderCommand(control.dataset.readerCommand as ReaderCommandName));});
   if(readerRead){let holdTimer=0,startX=0,startY=0,longPressed=false;const clearHold=()=>{window.clearTimeout(holdTimer);holdTimer=0;readerRead.classList.remove('is-holding');};readerRead.addEventListener('pointerdown',(event)=>{if(event.button!==0)return;clearHold();longPressed=false;startX=event.clientX;startY=event.clientY;readerRead.classList.add('is-holding');holdTimer=window.setTimeout(()=>{longPressed=true;readerRead.classList.remove('is-holding');navigator.vibrate?.(18);sendReaderCommand('read-settings');},READER_VOICE_LONG_PRESS_MS);});readerRead.addEventListener('pointermove',(event)=>{if(Math.hypot(event.clientX-startX,event.clientY-startY)>12)clearHold();});readerRead.addEventListener('pointerup',clearHold);readerRead.addEventListener('pointercancel',clearHold);readerRead.addEventListener('contextmenu',(event)=>event.preventDefault());readerRead.addEventListener('click',(event)=>{if(longPressed){event.preventDefault();longPressed=false;return;}sendReaderCommand(event.shiftKey?'read-settings':'read');});}
-  readerModal?.querySelector('[data-reader-modal-close]')?.addEventListener('click',()=>void closeReader());
+  readerModal?.querySelectorAll('[data-reader-modal-close]').forEach((btn)=>btn.addEventListener('click',()=>void closeReader()));
   readerThemeButton?.addEventListener('click',()=>applyUnifiedReaderTheme((document.documentElement.getAttribute('data-theme')||'dark')==='dark'?'light':'dark'));
   window.addEventListener('keydown',(event)=>{if(!readerModal?.open||!(event.metaKey||event.ctrlKey)||event.key.toLowerCase()!=='f')return;event.preventDefault();sendReaderCommand('search');});
   readerFrame?.addEventListener('load',()=>{const mode=document.documentElement.getAttribute('data-theme')||'dark';const preset=document.documentElement.getAttribute('data-theme-preset')||(mode==='dark'?'ink':'papyrus');readerFrame.contentWindow?.postMessage({type:'seshat:reader-theme',mode,preset},window.location.origin);});
@@ -157,29 +159,25 @@
   .reader-modal-expand-circle svg{width:21px;height:21px;fill:currentColor}
   .dashboard-reader-modal:not([data-reader-format]) .reader-epub-only,.dashboard-reader-modal:not([data-reader-format]) .reader-pdf-only,.dashboard-reader-modal:not([data-reader-format]) .reader-page-control,.dashboard-reader-modal:not([data-reader-format]) .reader-modal-page,.dashboard-reader-modal[data-reader-format="pdf"] .reader-epub-only,.dashboard-reader-modal[data-reader-format="epub"] .reader-pdf-only,.dashboard-reader-modal[data-reader-format="text"] .reader-epub-only,.dashboard-reader-modal[data-reader-format="text"] .reader-pdf-only,.dashboard-reader-modal[data-reader-format="text"] .reader-page-control,.dashboard-reader-modal[data-reader-format="text"] .reader-modal-page,.dashboard-reader-modal[data-reader-format="text"] .reader-search-command{display:none}
   .reader-modal-scroll [hidden]{display:none!important}.dashboard-reader-modal iframe{display:block;width:100%;height:calc(100% - 45px);border:0;background:var(--paper)}
+  .reader-mobile-only{display:none!important}
   @media(pointer:coarse),(max-width:920px){
-    .reader-page-control,.reader-modal-tail{display:none!important}
-    .reader-modal-toolbar{overflow:visible}
-    .reader-modal-scroll>strong{flex:1;width:auto;min-width:60px}
-    .reader-modal-actions{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom) + 10px);z-index:260;display:flex;flex-direction:column-reverse;align-items:center;gap:6px;padding:7px 5px;border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);border-radius:24px;background:color-mix(in srgb,var(--paper) 84%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 8px 28px rgba(0,0,0,.36);max-height:calc(100dvh - 120px);overflow-y:auto;scrollbar-width:none}
+    .reader-page-control,.reader-modal-tail,.reader-modal-minimize,.reader-modal-close{display:none!important}
+    .reader-mobile-only{display:grid!important}
+    .dashboard-reader-modal{inset:0;width:100vw;height:100dvh;margin:0;border:0}
+    .reader-modal-toolbar{position:fixed;inset:0;height:0!important;padding:0!important;border:0!important;background:transparent!important;overflow:visible!important;pointer-events:none;z-index:260}
+    .reader-modal-scroll{display:contents;pointer-events:none}
+    .dashboard-reader-modal iframe,.dashboard-reader-modal.is-maximized iframe,.dashboard-reader-modal:fullscreen iframe{height:100dvh!important}
+    .reader-modal-scroll>strong{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:max(16px,env(safe-area-inset-bottom) + 10px);z-index:255;width:auto;max-width:calc(100vw - 82px);min-width:0;padding:6px 12px;border:1px solid color-mix(in srgb,var(--ink) 16%,transparent);border-radius:14px;color:var(--ink);background:color-mix(in srgb,var(--paper) 78%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 4px 16px rgba(0,0,0,.28);font:11px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;pointer-events:none}
+    .reader-modal-actions{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom) + 10px);z-index:260;display:flex;flex-direction:column-reverse;align-items:center;gap:6px;padding:7px 5px;border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);border-radius:24px;background:color-mix(in srgb,var(--paper) 84%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 8px 28px rgba(0,0,0,.36);max-height:calc(100dvh - 36px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;scrollbar-width:none;pointer-events:auto}
     .reader-modal-actions::-webkit-scrollbar{display:none}
     .reader-modal-actions .reader-modal-initial{width:38px;min-width:38px;height:38px;padding:0;border-radius:50%;color:var(--ink);background:transparent}
     .reader-modal-actions .reader-modal-initial:active{background:color-mix(in srgb,var(--ink) 12%,transparent)}
+    .reader-modal-actions .reader-modal-page{width:42px;min-width:42px;height:auto;min-height:30px;padding:4px 2px;border:1px solid color-mix(in srgb,var(--ink) 16%,transparent);border-radius:12px;color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent);font:9.5px/1.15 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center;white-space:normal;word-break:break-word;pointer-events:auto}
     .reader-modal-actions .reader-modal-read{background:color-mix(in srgb,var(--green) 22%,transparent);color:var(--green-bright,var(--green))!important;box-shadow:none}
     .reader-modal-actions .reader-modal-read[data-reader-state="reading"]{background:var(--green);color:#fff!important}
+    .reader-modal-actions .reader-mobile-close{color:var(--muted)}
     .reader-modal-actions .reader-modal-initial :global(svg),.reader-modal-actions .reader-search-command :global(svg){width:20px;height:20px}
+    .reader-epub-only.reader-modal-font,.reader-epub-only.reader-chapter-control,.reader-epub-only.reader-modal-chapter{display:none!important}
   }
-  @media(max-width:768px) and (orientation:portrait){
-    .dashboard-reader-modal{inset:0;width:100vw;height:100dvh;margin:0;border:0}
-    .reader-modal-toolbar{padding-top:max(env(safe-area-inset-top,0px),48px);height:calc(44px + max(env(safe-area-inset-top,0px),48px))}
-    .dashboard-reader-modal iframe{height:calc(100% - 44px - max(env(safe-area-inset-top,0px),48px))}
-    .dashboard-reader-modal.is-maximized iframe,.dashboard-reader-modal:fullscreen iframe{height:calc(100dvh - 44px - max(env(safe-area-inset-top,0px),48px))}
-  }
-  @media(max-width:920px) and (orientation:landscape){
-    .dashboard-reader-modal{inset:0;width:100vw;height:100dvh;margin:0;border:0}
-    .reader-modal-toolbar{padding-top:env(safe-area-inset-top,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);height:calc(40px + env(safe-area-inset-top,0px))}
-    .dashboard-reader-modal iframe{height:calc(100% - 40px - env(safe-area-inset-top,0px))}
-    .dashboard-reader-modal.is-maximized iframe,.dashboard-reader-modal:fullscreen iframe{height:calc(100dvh - 40px - env(safe-area-inset-top,0px))}
-  }
-  @media(max-width:500px) and (orientation:portrait){:global(html.dashboard-reader-open),:global(html.dashboard-reader-open body){width:100%;max-width:100%;overflow:hidden;overscroll-behavior-x:none}.dashboard-reader-modal{position:fixed;inset:0;inline-size:100%;min-inline-size:0;max-inline-size:100%;block-size:100dvh;min-block-size:0;max-block-size:100dvh;margin:0;padding:0;overflow:hidden;overscroll-behavior:none}.reader-modal-toolbar{width:100%;max-width:100%;min-width:0}.reader-modal-scroll{gap:2px;padding-left:8px}.reader-modal-scroll>strong{font-size:11px}.reader-chapter-control{min-width:22px!important;padding-inline:2px!important;font-size:18px!important}.reader-modal-chapter{width:34px;min-width:34px;max-width:34px}.reader-modal-font button{min-width:22px;padding-inline:2px}.reader-modal-font [data-reader-modal-font-scale]{min-width:34px}.reader-modal-close{width:36px;flex-basis:36px}.dashboard-reader-modal iframe{width:100%;max-width:100%;min-width:0;overflow:hidden}}
+  @media(max-width:500px) and (orientation:portrait){:global(html.dashboard-reader-open),:global(html.dashboard-reader-open body){width:100%;max-width:100%;overflow:hidden;overscroll-behavior-x:none}.dashboard-reader-modal{position:fixed;inset:0;inline-size:100%;min-inline-size:0;max-inline-size:100%;block-size:100dvh;min-block-size:0;max-block-size:100dvh;margin:0;padding:0;overflow:hidden;overscroll-behavior:none}.dashboard-reader-modal iframe{width:100%;max-width:100%;min-width:0;overflow:hidden}}
 </style>
