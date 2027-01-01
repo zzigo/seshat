@@ -49,7 +49,6 @@ const propertyPersons = contributorSummary(reference.contributors as Parameters<
         <button type="button" class="read-aloud-button" data-reader-read>Read</button>
         <button type="button" class="read-aloud-stop" data-reader-stop hidden>Stop</button>
         {(data.hasKokoroNarration || data.hasChirpNarration) && <button type="button" data-reader-rendered>▶ OGG</button>}
-        <a href={`/api/library/${reference.id}/original`} target="_blank" rel="noreferrer">Original ↗</a>
       </header>
       <div class="dashboard-reader-status" data-reader-status>Loading document…</div>
       <section class="pod-document-body" data-reader-surface></section>
@@ -203,6 +202,9 @@ const propertyPersons = contributorSummary(reference.contributors as Parameters<
         if(command==='zoom-reset'){root.dispatchEvent(new CustomEvent('seshat:pdf-zoom-reset'));return;}
         if(command==='toggle-book'){book?.click();return;}
         if(command==='toggle-grid'){grid?.click();return;}
+        if(command==='toggle-annotations'){if(!annotations.hidden)closeAnnotations();else void openAnnotations();return;}
+        if(command==='toggle-properties'){if(!properties.hidden)closeProperties();else{closeStructure();closeAnnotations();closeWorkspaces();properties.hidden=false;}return;}
+        if(command==='toggle-structure'){if(!structure.hidden)closeStructure();else{closeProperties();closeAnnotations();closeWorkspaces();structure.hidden=false;void loadStructure();}return;}
         if(command==='play-rendered'){root.dispatchEvent(new CustomEvent('seshat:play-rendered',{detail:{provider:data.hasKokoroNarration?'kokoro':'chirp'}}));return;}
         root.dispatchEvent(new CustomEvent<ReaderCommandDetail>('seshat:reader-command',{detail:{command}}));
       };
@@ -285,6 +287,10 @@ const propertyPersons = contributorSummary(reference.contributors as Parameters<
   .dashboard-reader-properties[hidden]{display:none}.dashboard-reader-properties>header{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;min-height:42px;padding-left:13px;border-bottom:1px solid var(--hairline);background:var(--paper);font:9px ui-monospace,monospace;text-transform:uppercase}.dashboard-reader-properties>header button{width:42px;height:42px;border:0;border-left:1px solid var(--hairline);color:var(--ink);background:transparent;font-size:18px;cursor:pointer}.dashboard-reader-properties dl{margin:0}.dashboard-reader-properties dl>div{padding:12px 14px}.dashboard-reader-properties dt{margin-bottom:5px;color:var(--muted);font:7px ui-monospace,monospace;text-transform:uppercase}.dashboard-reader-properties dd{margin:0;overflow-wrap:anywhere;font:13px/1.4 ui-serif,serif}
   .dashboard-reader-structure-body{padding:8px 0}.dashboard-reader-structure-list{margin:0;padding:0;list-style:none}.dashboard-reader-structure-list li{padding-left:calc(var(--outline-level,0) * 12px)}.dashboard-reader-structure-list button{width:100%;display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:6px;align-items:start;padding:8px 12px;border:0;color:var(--ink);background:transparent;text-align:left;cursor:pointer}.dashboard-reader-structure-list button:hover{color:var(--green);background:color-mix(in srgb,var(--ink) 5%,transparent)}.dashboard-reader-structure-list button:disabled{cursor:default;opacity:.62}.dashboard-reader-structure-list i{font:10px/1.4 ui-monospace,monospace;font-style:normal}.dashboard-reader-structure-list span{font:12px/1.35 ui-serif,serif}.dashboard-reader-structure-list small{color:var(--muted);font:8px/1.5 ui-monospace,monospace;white-space:nowrap}
   .dashboard-reader-annotations{overflow:hidden}.dashboard-reader-annotations-body{height:calc(100% - 42px);min-height:0}.dashboard-reader-annotations-body .annotation-head{display:none}.dashboard-reader-annotations-body .annotation-rail>header{position:static}
+  @media(pointer:coarse),(max-width:920px){
+    :global(.pdf-annotation-toggle),:global(.pdf-properties-toggle),:global(.pdf-structure-toggle),:global(.pdf-workspaces-toggle){display:none!important}
+    .dashboard-reader-properties{padding-right:52px}
+  }
   @media(max-width:700px){.dashboard-reader-toolbar{overflow-x:auto;scrollbar-width:none}.dashboard-reader-toolbar>strong{max-width:38vw;flex:0 0 auto}.dashboard-reader-document-controls{flex:0 0 auto}.dashboard-reader-toolbar a{display:none}}
   @media(max-width:500px) and (orientation:portrait){html,body{width:100%;max-width:100%;height:100dvh;overflow:hidden;overscroll-behavior-x:none}.dashboard-reader{width:100%;max-width:100%;min-width:0;margin:0;overflow:hidden}.dashboard-reader-toolbar{width:100%;max-width:100%;overscroll-behavior-x:contain}.pod-document-body{width:100%;max-width:100%;min-width:0}}
 </style>

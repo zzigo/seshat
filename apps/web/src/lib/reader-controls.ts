@@ -17,7 +17,10 @@ export type ReaderCommandName =
   | 'read-settings'
   | 'mark'
   | 'play-rendered'
-  | 'open-original';
+  | 'open-original'
+  | 'toggle-annotations'
+  | 'toggle-properties'
+  | 'toggle-structure';
 
 export type ReaderCommandDetail = { command: ReaderCommandName; page?:number };
 
