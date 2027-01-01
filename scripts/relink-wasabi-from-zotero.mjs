@@ -75,19 +75,44 @@ const apiKey = decryptApiKey(connRow.api_key_ciphertext);
 const baseUrl = `https://api.zotero.org/${connRow.library_type}/${connRow.library_id}`;
 const headers = { 'Zotero-API-Version': '3', 'Zotero-API-Key': apiKey };
 
-const firstRes = await fetch(`${baseUrl}/items?itemType=attachment&limit=100&start=0`, { headers });
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchZoteroJson(url, attempt = 0) {
+  const res = await fetch(url, { headers });
+  const backoffSec = Number(res.headers.get('Backoff') || 0);
+  const retryAfterSec = Number(res.headers.get('Retry-After') || 0);
+  if (res.status === 429 || res.status >= 500) {
+    if (attempt >= 6) {
+      const txt = await res.text().catch(() => '');
+      throw new Error(`Zotero API ${res.status} after ${attempt} retries: ${txt.slice(0, 120)}`);
+    }
+    const waitMs = Math.max(retryAfterSec, backoffSec, Math.min(30, 2 ** (attempt + 1))) * 1000;
+    console.log(`Zotero rate-limited (${res.status}); waiting ${Math.round(waitMs / 1000)}s before retry...`);
+    await sleep(waitMs);
+    return fetchZoteroJson(url, attempt + 1);
+  }
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new Error(`Zotero API ${res.status}: ${txt.slice(0, 120)}`);
+  }
+  const data = await res.json();
+  if (backoffSec > 0) await sleep(backoffSec * 1000);
+  return { res, data };
+}
+
+const { res: firstRes, data: firstData } = await fetchZoteroJson(`${baseUrl}/items?itemType=attachment&limit=100&start=0`);
 const totalAtts = Number(firstRes.headers.get('Total-Results') || 0);
-const firstData = await firstRes.json();
 const starts = [];
 for (let s = 100; s < totalAtts; s += 100) starts.push(s);
 
 const pages = new Map([[0, firstData]]);
 let idx = 0;
-await Promise.all(Array.from({ length: 6 }, async () => {
+await Promise.all(Array.from({ length: 2 }, async () => {
   while (idx < starts.length) {
     const s = starts[idx++];
-    const r = await fetch(`${baseUrl}/items?itemType=attachment&limit=100&start=${s}`, { headers });
-    pages.set(s, await r.json());
+    const { data } = await fetchZoteroJson(`${baseUrl}/items?itemType=attachment&limit=100&start=${s}`);
+    pages.set(s, data);
+    await sleep(120);
   }
 }));
 
