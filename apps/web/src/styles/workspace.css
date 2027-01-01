@@ -475,8 +475,10 @@ html { max-width: 100%; overflow: hidden; }
 .read-aloud-caption-controls .caption-speed svg { width:16px; height:16px; stroke-width:1.75; }
 .read-aloud-caption-controls small { color:inherit; font:7px ui-monospace,monospace; text-transform:uppercase; white-space:nowrap; }
 .read-aloud-caption-controls output { min-width:44px; align-self:center; color:var(--ink); font:10px ui-monospace,monospace; text-align:center; white-space:nowrap; }
-.read-aloud-caption-controls .caption-transport { width:34px; height:34px; border-radius:50%; color:var(--paper); border-color:var(--green); background:var(--green); }
-.read-aloud-caption-controls .caption-transport:hover { color:var(--paper); background:var(--green-bright); }
+.read-aloud-caption-controls .caption-transport { width:36px; height:36px; border-radius:50%; color:#fff; border-color:var(--green); background:var(--green); }
+.read-aloud-caption-controls .caption-transport:hover { color:#fff; background:var(--green-bright); }
+:root[data-theme="dark"] .read-aloud-caption-controls .caption-transport { color:#0b120e; border-color:var(--green-bright); background:var(--green-bright); }
+:root[data-theme="dark"] .read-aloud-caption-controls .caption-transport:hover { color:#0b120e; background:#9be3bd; }
 .read-aloud-caption-controls .caption-voices { width:34px; height:34px; border-radius:50%; border-color:color-mix(in srgb,var(--green) 65%,transparent); color:var(--green); background:color-mix(in srgb,var(--paper) 72%,transparent); box-shadow:none; }
 .read-aloud-caption-controls .caption-voices span { font:600 11px/1 ui-monospace,monospace; }
 .read-aloud-caption-controls .caption-voices:hover { color:var(--paper); border-color:var(--green); background:var(--green); }
